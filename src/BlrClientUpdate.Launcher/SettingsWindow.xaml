@@ -1,0 +1,120 @@
+<Window x:Class="BlrClientUpdate.Launcher.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Update Settings"
+        Icon="Assets/app.ico"
+        Width="540"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource BgWindowBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <Grid Margin="20,18,20,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Dialog Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="Update Server Settings"
+                       Foreground="#F97316"
+                       FontFamily="Segoe UI"
+                       FontSize="16"
+                       FontWeight="Bold" />
+            <TextBlock Text="Configure the Client Update Server Public API endpoint and Ed25519 publisher key pin."
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontFamily="Segoe UI"
+                       FontSize="12"
+                       Margin="0,3,0,0"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Update Server URL -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,14">
+            <Grid Margin="0,0,0,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Update Server URL"
+                           Foreground="{StaticResource TextLabelBrush}"
+                           FontFamily="Segoe UI"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="Use Default URL"
+                        Style="{StaticResource DarkButton}"
+                        Padding="10,3"
+                        FontSize="11.5"
+                        Click="OnResetDefaultUrlClick" />
+            </Grid>
+            <TextBox x:Name="UpdateUrlBox"
+                     Style="{StaticResource DarkTextBox}"
+                     FontFamily="Consolas"
+                     FontSize="12.5" />
+            <TextBlock Text="Default: http://127.0.0.1:5120. Override for your update server URL, or leave empty for offline-only play."
+                       Foreground="{StaticResource TextHintBrush}"
+                       FontFamily="Segoe UI"
+                       FontSize="11.5"
+                       Margin="0,5,0,0"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Publisher Public Key Override -->
+        <StackPanel Grid.Row="2" Margin="0,0,0,18">
+            <Grid Margin="0,0,0,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Publisher Public Key (Optional Ed25519 Base64 Override)"
+                           Foreground="{StaticResource TextLabelBrush}"
+                           FontFamily="Segoe UI"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="Use Default Key"
+                        Style="{StaticResource DarkButton}"
+                        Padding="10,3"
+                        FontSize="11.5"
+                        Click="OnResetDefaultKeyClick" />
+            </Grid>
+            <TextBox x:Name="PublisherKeyBox"
+                     Style="{StaticResource DarkTextBox}"
+                     FontFamily="Consolas"
+                     FontSize="12"
+                     TextChanged="OnPublisherKeyTextChanged" />
+            <TextBlock x:Name="FingerprintStatusText"
+                       FontFamily="Consolas"
+                       FontSize="11.5"
+                       Margin="0,6,0,0"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Footer Buttons -->
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right">
+            <Button Content="Cancel"
+                    Style="{StaticResource DarkButton}"
+                    MinWidth="86"
+                    Margin="0,0,10,0"
+                    IsCancel="True" />
+            <Button Content="Save"
+                    Style="{StaticResource AccentButton}"
+                    MinWidth="96"
+                    IsDefault="True"
+                    Click="OnSaveClick" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>BLRC Launcher</AssemblyName>
+    <RootNamespace>BlrClientUpdate.Launcher</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>BLRC Launcher 1.40</Product>
+    <Description>Standalone Windows launcher and delta patch updater for Blacklight: Retribution v1.40</Description>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlrClientUpdate.Protocol\BlrClientUpdate.Protocol.csproj" />
+  </ItemGroup>
+
+</Project>

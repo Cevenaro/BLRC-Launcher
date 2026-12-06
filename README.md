@@ -1,0 +1,123 @@
+# BLRC Launcher & Client Update Server v1.40
+
+**Version:** `BLRC Launcher 1.40 v1.0.0`
+
+Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
+- **`BLRC Launcher.exe`** — standalone Windows WPF player launcher that verifies untouched stock v1.40 `BLR.exe`, validates Ed25519-signed release manifests, downloads only missing/outdated SHA-256 delta blobs, and launches the game against your chosen Main Server.
+- **`BlrClientUpdate.Server`** — dual-port ASP.NET Core client patch server with an embedded Admin Web UI (`:5020`) and a read-only Public Player API (`:5120`).
+- **`BlrClientUpdate.Cli`** — operator publisher CLI for offline Ed25519 key generation, `Live` tree scanning, deduplicated blob uploads, manifest signing, and instant rollback.
+- **`BlrClientUpdate.Protocol`** — shared Ed25519/SHA-256 verification, allowlist rules, and stock `BLR.exe` pinning library.
+
+> **Self-Host Defaults:** The launcher defaults to `http://127.0.0.1:5120`, game server `Localhost (127.0.0.1)`, and an empty built-in publisher public key so you can configure your own operator key in **Settings...** or bake it into `LauncherSettingsService.cs` before publishing a binary.
+
+---
+
+## Architecture & Security Model
+
+| Surface | Default Port | Exposure | Description |
+|---|---|---|---|
+| **Admin UI & Publisher API** | `5020` | Loopback / VPN / IP-restricted | First-run owner bootstrap, dark Web UI, publisher key registry, `blrcu_` bearer tokens, blob uploads, release publish & rollback, audit log. Guarded by raw-socket `BLR_CU_ADMIN_ALLOWED_IPS`. |
+| **Public Player API** | `5120` | Read-only (behind Tunnel / TLS proxy) | Strictly `GET /v1/health`, `GET /v1/manifest`, and `GET /v1/blobs/<sha256>` (only blobs referenced by a published release; immutable `ETag` + `304`). Rate-limited with CIDR `BLR_CU_TRUSTED_PROXIES`. |
+
+- **Ed25519 Manifest Signing:** Private signing keys remain on the operator's workstation (or in-browser RAM via WebCrypto); the server only stores registered 32-byte public keys and rejects unsigned or tampered manifests.
+- **Content-Addressed SHA-256 Delta Blobs:** Both CLI pushes and player updates skip unchanged files and stream only missing/outdated blobs atomically via `.partial` files after a pre-flight file-lock check.
+- **Stock v1.40 `BLR.exe` Pinning:** The launcher verifies `Binaries/Win32/BLR.exe` (`20,518,400` bytes, SHA-256 `4032ed1c45e717757a280e4cfe2408bb0c4e366676b785f0ffd177c3054c13a5`) before saving settings, applying patches, or launching.
+- **Strict Client File Allowlist:** Permits `Binaries/Win32/dinput8.dll`, `Binaries/Win32/blr.ini` (`if_missing` by default so player edits are preserved), `FoxGame/DLC/**`, `FoxGame/Localization/INT/FoxGameContent_DLC_*.int`, and `FoxGame/CookedPCConsole/SB_DLC_*.bnk`. Hard-refuses `BLR.exe`, `config.bin`, `*.before-*`, and path traversal.
+
+---
+
+## Quick Start (Update Server)
+
+### Option A — Docker Compose (Recommended)
+
+```bash
+docker compose up -d --build
+docker logs blr-client-update
+```
+
+- Admin Web UI: `http://127.0.0.1:5020` (copy the one-time 8-character first-run setup code from `docker logs blr-client-update`).
+- Public Player API: `http://127.0.0.1:5120/v1/health`.
+- For internet deployment on a Linux VM with Cloudflare Tunnel or Nginx TLS, copy `.env.oci.example` to `.env`, review `deploy/cloudflared-ingress.example.yml` or `deploy/oci-nginx.example.conf`, and optionally run `docker compose --profile tunnel up -d`.
+- **Admin `:5020` Remote Access:** Keep `BLR_CU_ADMIN_BIND=127.0.0.1` (the safe default) and access Admin remotely via SSH port-forwarding (`ssh -N -L 5020:127.0.0.1:5020 ubuntu@<vm-ip>`) or WireGuard (`wg0`) so passwords, session cookies, and `blrcu_` bearer tokens never traverse the public internet in cleartext. Never expose port `5020` through a public tunnel or reverse proxy.
+
+### Option B — Native .NET 9 SDK
+
+Requires **.NET 9.0 SDK**.
+
+```bash
+dotnet run --project src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj
+```
+
+---
+
+## Generating Keys & Publishing a Client Release
+
+1. **Generate an operator Ed25519 signing keypair** (saved to `~/.blr-client-update/publisher-key.json`; the private seed is never printed):
+   ```bash
+   dotnet run --project src/BlrClientUpdate.Cli -- keygen
+   ```
+2. **Bootstrap Admin & register your public key:**
+   - Open `http://127.0.0.1:5020` and complete first-run setup using the setup code logged by the server.
+   - Open **Publishers & Tokens**, paste the Base64 `Public key` printed by `keygen` (or import `publisher-key.json` — only `public_key` is read), and register it.
+   - Create a `publish`-scoped CLI bearer token (`blrcu_...`).
+3. **Save your server profile and push a `Live`-relative patch directory** (prefer setting `BLR_CU_TOKEN` in your shell environment rather than passing `--token` on the command line so the bearer token is not saved in shell history):
+   ```bash
+   # Bash / zsh:   export BLR_CU_TOKEN="<blrcu_token>"
+   # PowerShell:   $env:BLR_CU_TOKEN = "<blrcu_token>"
+   dotnet run --project src/BlrClientUpdate.Cli -- add-server local http://127.0.0.1:5020 --default
+   dotnet run --project src/BlrClientUpdate.Cli -- push --live ./path/to/patches-live --notes "Initial v1.40 patch"
+   ```
+   *(Passing `--token <blrcu_token>` directly is also supported for non-interactive automation.)*
+4. **Inspect or roll back releases at any time:**
+   ```bash
+   dotnet run --project src/BlrClientUpdate.Cli -- status
+   dotnet run --project src/BlrClientUpdate.Cli -- activate v140-build-v1.0.1
+   ```
+
+---
+
+## Building `BLRC Launcher.exe` (Windows x64)
+
+Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
+
+1. *(Optional — bake your own defaults)* Before building a binary for your community, edit `src/BlrClientUpdate.Launcher/LauncherSettingsService.cs`:
+   - `DefaultUpdateUrl` — your public HTTPS update endpoint (e.g. `https://updates.example.com`)
+   - `DefaultPublisherPublicKey` & `DefaultPublisherKeyFingerprint` — from `dotnet run --project src/BlrClientUpdate.Cli -- pubkey`
+   - `DefaultSelectedServerName` & `GetDefaultServers()` — your Main Server host(s)
+   *(Players can also configure all of these at runtime via **Settings...** and **Servers...**, saved beside the exe in `launcher.json`.)*
+2. Build the self-contained single-file executable:
+   ```powershell
+   .\build-launcher.ps1
+   ```
+   Output: `dist\BLRC Launcher.exe`.
+
+---
+
+## Running Tests
+
+```bash
+dotnet test BlrClientUpdate.sln
+```
+
+To also run the optional read-only stock `BLR.exe` verification checks against a local v1.40 `Live` directory, set `BLR_TEST_STOCK_LIVE` to your `Live` folder path before running `dotnet test`.
+
+---
+
+## Repository Layout
+
+```text
+.
+├── src/
+│   ├── BlrClientUpdate.Protocol/  # Ed25519 signing/verification, allowlist rules, stock BLR.exe pin
+│   ├── BlrClientUpdate.Server/    # Dual-port ASP.NET Core server (:5020 Admin + wwwroot SPA, :5120 Public)
+│   ├── BlrClientUpdate.Cli/       # Operator CLI (keygen, pubkey, add-server, scan, build-envelope, push, status, activate)
+│   └── BlrClientUpdate.Launcher/  # Windows WPF single-file player launcher (BLRC Launcher.exe)
+├── tests/
+│   └── BlrClientUpdate.Tests/     # xUnit protocol, launcher, IP allowlist/proxy, and end-to-end suite
+├── deploy/                        # Example Cloudflare Tunnel and Nginx TLS reverse-proxy configs
+├── build-launcher.ps1             # Publishes self-contained single-file dist/BLRC Launcher.exe
+├── Dockerfile                     # Multi-stage Alpine .NET 9 container build for BlrClientUpdate.Server
+├── docker-compose.yml             # Local/VM Compose stack with optional cloudflared tunnel profile
+├── .env.oci.example               # Annotated environment template for hardened VM deployment
+└── BlrClientUpdate.sln            # Visual Studio / dotnet solution
+```

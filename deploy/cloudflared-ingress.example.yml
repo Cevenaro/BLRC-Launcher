@@ -1,0 +1,50 @@
+# Example Cloudflare Tunnel (cloudflared) configuration for OCE OCI Ubuntu VM
+#
+# Architecture & OCI Security List Guidance:
+#   - Public Player API (:5120):
+#       * docker-compose binds Public strictly to loopback: 127.0.0.1:5120 -> container :5120.
+#       * Keep TCP 5120 CLOSED on the OCI Security List (never expose on public NICs).
+#       * cloudflared establishes outbound-only connections to Cloudflare Edge (TCP/UDP 7844, TCP 443)
+#         and forwards ONLY /v1/health, /v1/manifest, and /v1/blobs/<64-hex> to :5120.
+#   - Private Admin Web UI + Publisher API (:5020):
+#       * NEVER route port 5020 through this Cloudflare Tunnel!
+#       * RECOMMENDED (encrypted transport, keep TCP 5020 CLOSED in OCI Security List):
+#           - SSH tunnel (default BLR_CU_ADMIN_BIND=127.0.0.1):
+#               ssh -N -L 5020:127.0.0.1:5020 ubuntu@<oci-vm-ip>
+#             Then open http://127.0.0.1:5020 (browser WebCrypto works on localhost too!).
+#           - WireGuard (wg0): set BLR_CU_ADMIN_BIND=<wg0-ip> and
+#             BLR_CU_ADMIN_ALLOWED_IPS=10.66.0.0/24,127.0.0.1/32.
+#           - Keeps passwords, session cookies, and blrcu_ bearer tokens off the public internet.
+#       * FALLBACK ONLY (NOT RECOMMENDED — cleartext HTTP over public internet):
+#           - Only if SSH/WireGuard is unavailable: allow ingress TCP 5020 ONLY from <YOUR_STATIC_IP>/32
+#             in the OCI Security List AND set BLR_CU_ADMIN_BIND=0.0.0.0 plus
+#             BLR_CU_ADMIN_ALLOWED_IPS=<YOUR_STATIC_IP>/32,127.0.0.1/32 in .env
+#             (app-level raw-socket allowlist protects against Docker bypassing UFW).
+#           - Warning: passwords, cookies, and API tokens traverse the wire in cleartext, and browsers
+#             disable crypto.subtle on non-localhost plain HTTP (use BlrClientUpdate.Cli push).
+#
+# Deployment Modes:
+#   1. Host systemd cloudflared (using this file): service points to http://127.0.0.1:5120
+#   2. Docker Compose sidecar (`docker compose --profile tunnel up -d` with CLOUDFLARE_TUNNEL_TOKEN):
+#      configure the same hostname + path rules in Cloudflare Zero Trust Dashboard pointing to
+#      http://blr-client-update:5120 on the shared Compose network.
+
+tunnel: <YOUR-CLOUDFLARE-TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<YOUR-CLOUDFLARE-TUNNEL-UUID>.json
+
+ingress:
+  # Forward ONLY the three read-only player endpoints to public listener :5120
+  # (replace updates.example.com with your finalized Cloudflare hostname)
+  - hostname: updates.example.com
+    path: ^/v1/(health|manifest|blobs/[0-9a-f]{64})$
+    service: http://127.0.0.1:5120
+    originRequest:
+      connectTimeout: 10s
+      keepAliveTimeout: 90s
+
+  # Reject any other path on the public hostname at the tunnel edge
+  - hostname: updates.example.com
+    service: http_status:404
+
+  # Required catch-all rule
+  - service: http_status:404

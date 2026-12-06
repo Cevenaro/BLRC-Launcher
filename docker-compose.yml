@@ -1,0 +1,54 @@
+services:
+  blr-client-update:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: blr-client-update:latest
+    container_name: blr-client-update
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Private Admin Web UI + Publisher API
+      # Defaults to loopback (127.0.0.1). Prefer SSH port-forwarding (`ssh -N -L 5020:127.0.0.1:5020`)
+      # or WireGuard (`BLR_CU_ADMIN_BIND=<wg0-ip>`) so credentials never traverse the internet in cleartext.
+      - "${BLR_CU_ADMIN_BIND:-127.0.0.1}:5020:5020"
+      # Read-only Public Player API (/v1/* only; never expose directly on public NIC —
+      # front with host cloudflared on 127.0.0.1:5120 or the Docker tunnel profile on http://blr-client-update:5120)
+      - "127.0.0.1:5120:5120"
+    environment:
+      BLR_CU_DATA_DIR: /data
+      BLR_CU_BIND_HOST: 0.0.0.0
+      BLR_CU_ADMIN_PORT: "5020"
+      BLR_CU_PUBLIC_PORT: "5120"
+      BLR_CU_PUBLIC_RATE_LIMIT_PER_MIN: "${BLR_CU_PUBLIC_RATE_LIMIT_PER_MIN:-600}"
+      BLR_CU_ADMIN_ALLOWED_IPS: "${BLR_CU_ADMIN_ALLOWED_IPS:-}"
+      BLR_CU_TRUSTED_PROXIES: "${BLR_CU_TRUSTED_PROXIES:-127.0.0.1/32,::1/128,172.16.0.0/12}"
+    volumes:
+      - blr-client-update-data:/data
+
+  cloudflared:
+    # Operators may pin a specific release tag (e.g. cloudflare/cloudflared:<YYYY.M.N>) in production.
+    image: cloudflare/cloudflared:latest
+    container_name: blr-client-update-cloudflared
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    profiles:
+      - tunnel
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+    depends_on:
+      - blr-client-update
+
+volumes:
+  blr-client-update-data:
+    name: blr-client-update-data
