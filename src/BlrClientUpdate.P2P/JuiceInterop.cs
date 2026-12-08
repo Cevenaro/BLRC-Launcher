@@ -106,6 +106,21 @@ public static class JuiceInterop
                     candidates.Add(Path.Combine(baseDir, "Native", LibraryFileName));
                 }
 
+                if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string nativeSearchDirs)
+                {
+                    foreach (string rawDir in nativeSearchDirs.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        candidates.Add(Path.Combine(rawDir, LibraryFileName));
+                    }
+                }
+
+                string? procDir = Path.GetDirectoryName(Environment.ProcessPath);
+                if (!string.IsNullOrWhiteSpace(procDir))
+                {
+                    candidates.Add(Path.Combine(procDir, LibraryFileName));
+                    candidates.Add(Path.Combine(procDir, "Native", LibraryFileName));
+                }
+
                 string? asmDir = Path.GetDirectoryName(typeof(JuiceInterop).Assembly.Location);
                 if (!string.IsNullOrWhiteSpace(asmDir) &&
                     !string.Equals(asmDir, baseDir, StringComparison.OrdinalIgnoreCase))

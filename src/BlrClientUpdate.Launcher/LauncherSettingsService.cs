@@ -119,10 +119,29 @@ public sealed class LauncherSettingsService
     public string SettingsFilePath { get; }
 
     /// <summary>
-    /// Resolves <c>&lt;AppContext.BaseDirectory&gt;\launcher.json</c> without referencing <c>Assembly.Location</c>.
+    /// Resolves <c>launcher.json</c> beside <c>BLRC Launcher.exe</c>. Uses <see cref="Environment.ProcessPath"/>
+    /// when running as the standalone launcher (so single-file self-extraction to <c>%TEMP%\.net</c> never hides
+    /// <c>launcher.json</c> in a temp directory) and falls back to <see cref="AppContext.BaseDirectory"/> under test hosts.
     /// </summary>
     public static string GetDefaultSettingsPath()
-        => Path.Combine(AppContext.BaseDirectory, SettingsFileName);
+    {
+        string? processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            string exeName = Path.GetFileName(processPath);
+            if (!exeName.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) &&
+                !exeName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
+            {
+                string? exeDir = Path.GetDirectoryName(processPath);
+                if (!string.IsNullOrWhiteSpace(exeDir))
+                {
+                    return Path.Combine(exeDir, SettingsFileName);
+                }
+            }
+        }
+
+        return Path.Combine(AppContext.BaseDirectory, SettingsFileName);
+    }
 
     /// <summary>
     /// Returns a fresh list of built-in default game servers.

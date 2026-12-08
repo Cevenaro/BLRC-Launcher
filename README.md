@@ -86,11 +86,11 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
    - `DefaultPublisherPublicKey` & `DefaultPublisherKeyFingerprint` — from `dotnet run --project src/BlrClientUpdate.Cli -- pubkey`
    - `DefaultSelectedServerName` & `GetDefaultServers()` — your Main Server host(s)
    *(Players can also configure all of these at runtime via **Settings...** and **Servers...**, saved beside the exe in `launcher.json`.)*
-2. Build the self-contained launcher folder and release `.zip`:
+2. Build the uncompressed single-file executable:
    ```powershell
    .\build-launcher.ps1
    ```
-   Output: `dist\BLRC Launcher\BLRC Launcher.exe` (with side-by-side Microsoft-signed .NET 9 runtime DLLs and `juice.dll`) and `dist\BLRC Launcher v1.0.3.zip`.
+   Output: `dist\BLRC Launcher.exe` (one standalone file, uncompressed overlay, strict W^X, `launcher.json` stored beside the `.exe`).
 
 ---
 
@@ -117,7 +117,7 @@ To also run the optional read-only stock `BLR.exe` verification checks against a
 ├── tests/
 │   └── BlrClientUpdate.Tests/     # xUnit protocol, P2P, launcher, IP allowlist/proxy, and end-to-end suite
 ├── deploy/                        # Example Cloudflare Tunnel and Nginx TLS reverse-proxy configs
-├── build-launcher.ps1             # Publishes self-contained dist/BLRC Launcher/ and release zip
+├── build-launcher.ps1             # Publishes uncompressed single-file dist/BLRC Launcher.exe
 ├── Dockerfile                     # Multi-stage Alpine .NET 9 container build for BlrClientUpdate.Server
 ├── docker-compose.yml             # Local/VM Compose stack with optional cloudflared tunnel profile
 ├── .env.oci.example               # Annotated environment template for hardened VM deployment
