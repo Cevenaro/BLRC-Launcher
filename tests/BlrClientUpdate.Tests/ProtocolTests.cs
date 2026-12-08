@@ -15,7 +15,9 @@ public sealed class ProtocolTests
     [Fact]
     public void StockConstants_AndDefaultPublisherFingerprint_MatchSpec()
     {
-        Assert.Equal("BLRC Launcher 1.40 v1.0.0", BlrConstants.LauncherDisplayTitle);
+        Assert.Equal("BLRC Launcher 1.40 v1.0.3", BlrConstants.LauncherDisplayTitle);
+        Assert.Equal("v1.0.3", BlrConstants.ProgramVersion);
+        Assert.Equal("BLRC-Launcher/v1.0.3", BlrConstants.UserAgent);
         Assert.Equal("Binaries/Win32/BLR.exe", BlrConstants.StockExeRelativePath);
         Assert.Equal(20_518_400L, BlrConstants.StockExeSize);
         Assert.Equal(
@@ -24,18 +26,12 @@ public sealed class ProtocolTests
         Assert.Equal(5020, BlrConstants.DefaultAdminPort);
         Assert.Equal(5120, BlrConstants.DefaultPublicPort);
 
-        Assert.Equal("http://127.0.0.1:5120", LauncherSettingsService.DefaultUpdateUrl);
-        Assert.Empty(LauncherSettingsService.DefaultPublisherPublicKey);
-        Assert.Empty(LauncherSettingsService.DefaultPublisherKeyFingerprint);
-        Assert.Equal("Localhost", LauncherSettingsService.DefaultSelectedServerName);
-
-        ServerEntry defaultServer = Assert.Single(LauncherSettingsService.GetDefaultServers());
-        Assert.Equal("Localhost", defaultServer.Name);
-        Assert.Equal("127.0.0.1", defaultServer.Host);
-
-        PublisherKeyFile sampleKey = Ed25519Signing.GenerateKeyPair();
-        string computedFp = Ed25519Signing.ComputeFingerprintFromBase64(sampleKey.PublicKey);
-        Assert.Equal(sampleKey.Fingerprint, computedFp);
+        Assert.Equal("https://client-updates.blr-au.com", LauncherSettingsService.DefaultUpdateUrl);
+        Assert.Equal("We/s+4fIQf3EKDRKuCtg25pKtyoi6YP9gMNV8noCC1U=", LauncherSettingsService.DefaultPublisherPublicKey);
+        string computedFp = Ed25519Signing.ComputeFingerprintFromBase64(
+            LauncherSettingsService.DefaultPublisherPublicKey);
+        Assert.Equal(LauncherSettingsService.DefaultPublisherKeyFingerprint, computedFp);
+        Assert.Equal("9ded:5678:4082:b209:7b18:ed58:9733:bcef", computedFp);
     }
 
     [Theory]
@@ -44,8 +40,8 @@ public sealed class ProtocolTests
     [InlineData("FoxGame/DLC/PCConsole/WeaponDLC_CompoundBow/FoxGameContent_DLC_Bow_SF.upk", BlrConstants.InstallModeEnforce)]
     [InlineData("FoxGame/DLC/PCConsole/WeaponDLC_AR3/BaseTextures_WeaponDLC_AR3.tfc", BlrConstants.InstallModeEnforce)]
     [InlineData("FoxGame/DLC/PCConsole/WeaponDLC_CR2/FoxWeapon.ini", BlrConstants.InstallModeEnforce)]
-    [InlineData("FoxGame/Localization/INT/FoxGameContent_DLC_Bow.int", BlrConstants.InstallModeEnforce)]
-    [InlineData("FoxGame/Localization/INT/FoxGameContent_DLC_AR3.int", BlrConstants.InstallModeEnforce)]
+    [InlineData("FoxGame/Localization/INT/FoxGameContent_DLC_Bow.int", BlrConstants.InstallModeIfMissing)]
+    [InlineData("FoxGame/Localization/INT/FoxGameContent_DLC_AR3.int", BlrConstants.InstallModeIfMissing)]
     [InlineData("FoxGame/CookedPCConsole/SB_DLC_CompoundBow.bnk", BlrConstants.InstallModeEnforce)]
     [InlineData("FoxGame/CookedPCConsole/SB_DLC_CR2.bnk", BlrConstants.InstallModeEnforce)]
     public void AllowlistRules_AcceptsValidPaths_AndResolvesDefaultInstallMode(

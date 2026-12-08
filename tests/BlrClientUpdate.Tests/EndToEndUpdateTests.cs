@@ -28,7 +28,7 @@ public sealed class EndToEndUpdateTests : IAsyncLifetime
     private const string BootstrapCode = "SETUP999";
     private const string OwnerUsername = "admin";
     private const string OwnerPassword = "CorrectHorseBatteryStaple!99";
-    private const string StockLiveEnvVar = "BLR_TEST_STOCK_LIVE";
+    private static string? OptionalRealDepotLivePath => Environment.GetEnvironmentVariable("BLR_TEST_STOCK_LIVE");
 
     private readonly string _rootTempDir;
     private readonly string _dataDir;
@@ -266,7 +266,7 @@ public sealed class EndToEndUpdateTests : IAsyncLifetime
         // 4. Populate patches/live (with refused files) & push v140-build-v1.0.1
         // =====================================================================
         byte[] dinputV1 = Encoding.UTF8.GetBytes("dinput8-proxy-dll-v1.0.1-binary");
-        byte[] blrIniSeed = Encoding.UTF8.GetBytes("[Server]\nServerURL=game.example.com\n");
+        byte[] blrIniSeed = Encoding.UTF8.GetBytes("[Server]\nServerURL=au-main.blr-au.com\n");
         byte[] bowUpk = Encoding.UTF8.GetBytes("FoxGameContent_DLC_Bow_SF-v1.1.10-package-bytes");
         byte[] bowGuidCache = Encoding.UTF8.GetBytes("GuidCache_WeaponDLC_CompoundBow-bytes");
         byte[] bowInt = Encoding.UTF8.GetBytes("[FoxDamageType_CompoundBow_Light]\nKillString=skewered\n");
@@ -513,14 +513,13 @@ public sealed class EndToEndUpdateTests : IAsyncLifetime
         Assert.Empty(unreachableCheck.Items);
 
         // Optional real stock depot read-only check with default StockExePin
-        string? optionalStockLive = Environment.GetEnvironmentVariable(StockLiveEnvVar);
-        if (!string.IsNullOrWhiteSpace(optionalStockLive) &&
-            File.Exists(Path.Combine(optionalStockLive, "Binaries", "Win32", "BLR.exe")))
+        string? realDepotLive = OptionalRealDepotLivePath;
+        if (!string.IsNullOrWhiteSpace(realDepotLive) && File.Exists(Path.Combine(realDepotLive, "Binaries", "Win32", "BLR.exe")))
         {
             using var realDepotPatchService = new ClientPatchService();
             ClientCheckResult depotCheck = await realDepotPatchService.CheckForUpdatesAsync(
                 _publicBaseUrl,
-                optionalStockLive,
+                realDepotLive,
                 publisherKey.PublicKey);
             Assert.Equal("v140-build-v1.0.1", depotCheck.Version);
             Assert.Equal(6, depotCheck.Items.Count);

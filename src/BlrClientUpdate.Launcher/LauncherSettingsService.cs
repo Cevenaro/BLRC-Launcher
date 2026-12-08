@@ -50,6 +50,9 @@ public sealed class LauncherSettings
     [JsonPropertyName("account")]
     public string Account { get; set; } = string.Empty;
 
+    [JsonPropertyName("auto_stop_hosted_server_on_leave")]
+    public bool AutoStopHostedServerOnLeave { get; set; }
+
     /// <summary>
     /// Returns the configured publisher public key override when non-empty, or the default pinned key.
     /// </summary>
@@ -67,28 +70,27 @@ public sealed class LauncherSettings
 public sealed class LauncherSettingsService
 {
     /// <summary>
-    /// Default public player update server URL (self-hosted local default <c>http://127.0.0.1:5120</c>).
+    /// Default public player update server URL.
     /// Overridable via <c>launcher.json</c> or the launcher's Settings dialog (empty disables online checks).
     /// </summary>
-    public const string DefaultUpdateUrl = "http://127.0.0.1:5120";
+    public const string DefaultUpdateUrl = "https://client-updates.blr-au.com";
 
     /// <summary>
-    /// Optional built-in pinned Ed25519 publisher public key (32-byte canonical Base64).
-    /// Empty in the public source distribution; self-hosters may bake their own public key here before building,
-    /// or configure it at runtime via <c>launcher.json</c> <c>publisher_key</c> or the Settings dialog.
+    /// Default pinned Ed25519 publisher public key (fingerprint <c>9ded:5678:4082:b209:7b18:ed58:9733:bcef</c>).
+    /// Overridable via <c>launcher.json</c> <c>publisher_key</c> or the launcher's Settings dialog.
     /// </summary>
-    public const string DefaultPublisherPublicKey = "";
+    public const string DefaultPublisherPublicKey = "We/s+4fIQf3EKDRKuCtg25pKtyoi6YP9gMNV8noCC1U=";
 
     /// <summary>
-    /// Expected SHA-256 prefix fingerprint of <see cref="DefaultPublisherPublicKey"/> when baked in.
+    /// Expected SHA-256 prefix fingerprint of <see cref="DefaultPublisherPublicKey"/>.
     /// </summary>
-    public const string DefaultPublisherKeyFingerprint = "";
+    public const string DefaultPublisherKeyFingerprint = "9ded:5678:4082:b209:7b18:ed58:9733:bcef";
 
     /// <summary>Default UE3 launch option flags.</summary>
     public const string DefaultLaunchArgs = "-windowed";
 
     /// <summary>Default selected game server entry name.</summary>
-    public const string DefaultSelectedServerName = "Localhost";
+    public const string DefaultSelectedServerName = "US / AU";
 
     /// <summary>Settings filename placed in <see cref="AppContext.BaseDirectory"/>.</summary>
     public const string SettingsFileName = "launcher.json";
@@ -127,6 +129,7 @@ public sealed class LauncherSettingsService
     /// </summary>
     public static List<ServerEntry> GetDefaultServers() =>
     [
+        new ServerEntry("US / AU", "au-main.blr-au.com"),
         new ServerEntry("Localhost", "127.0.0.1")
     ];
 
@@ -234,6 +237,7 @@ public sealed class LauncherSettingsService
         settings.Selected = clean.Selected;
         settings.Servers = clean.Servers;
         settings.Account = clean.Account;
+        settings.AutoStopHostedServerOnLeave = clean.AutoStopHostedServerOnLeave;
     }
 
     /// <summary>
@@ -319,7 +323,8 @@ public sealed class LauncherSettingsService
             Args = normalizedArgs,
             Selected = selected,
             Servers = validServers,
-            Account = (source.Account ?? string.Empty).Trim()
+            Account = (source.Account ?? string.Empty).Trim(),
+            AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave
         };
     }
 

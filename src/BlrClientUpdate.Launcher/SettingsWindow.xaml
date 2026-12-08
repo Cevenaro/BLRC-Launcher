@@ -60,7 +60,7 @@
                      Style="{StaticResource DarkTextBox}"
                      FontFamily="Consolas"
                      FontSize="12.5" />
-            <TextBlock Text="Default: http://127.0.0.1:5120. Override for your update server URL, or leave empty for offline-only play."
+            <TextBlock Text="Default: https://client-updates.blr-au.com. Override for a custom/local server (e.g. http://127.0.0.1:5120), or leave empty for offline-only play."
                        Foreground="{StaticResource TextHintBrush}"
                        FontFamily="Segoe UI"
                        FontSize="11.5"

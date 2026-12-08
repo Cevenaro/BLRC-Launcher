@@ -44,19 +44,9 @@ public partial class SettingsWindow : Window
         string rawKey = (PublisherKeyBox.Text ?? string.Empty).Trim();
         if (rawKey.Length == 0)
         {
-            if (string.IsNullOrWhiteSpace(LauncherSettingsService.DefaultPublisherPublicKey))
-            {
-                FingerprintStatusText.Foreground = CustomKeyBrush;
-                FingerprintStatusText.Text =
-                    "No default publisher key baked in. Paste your operator's Base64 Ed25519 public key above, or bake DefaultPublisherPublicKey before building.";
-                return;
-            }
-
-            string defaultFp = !string.IsNullOrWhiteSpace(LauncherSettingsService.DefaultPublisherKeyFingerprint)
-                ? LauncherSettingsService.DefaultPublisherKeyFingerprint
-                : Ed25519Signing.ComputeFingerprintFromBase64(LauncherSettingsService.DefaultPublisherPublicKey);
             FingerprintStatusText.Foreground = ValidKeyBrush;
-            FingerprintStatusText.Text = $"Default pinned key active · {defaultFp}";
+            FingerprintStatusText.Text =
+                $"Default pinned key active · {LauncherSettingsService.DefaultPublisherKeyFingerprint}";
             return;
         }
 

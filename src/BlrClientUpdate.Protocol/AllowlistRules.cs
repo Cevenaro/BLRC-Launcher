@@ -192,14 +192,26 @@ public static class AllowlistRules
 
     /// <summary>
     /// Returns the default install mode for an allowlisted normalized path:
-    /// <c>"if_missing"</c> for <c>Binaries/Win32/blr.ini</c> and <c>"enforce"</c> for all other allowlisted files.
+    /// <c>"if_missing"</c> for <c>Binaries/Win32/blr.ini</c> (preserves user edits) and
+    /// <c>FoxGame/Localization/INT/FoxGameContent_DLC_*.int</c> (because <c>BLR.exe</c> rewrites
+    /// merged localization files from UTF-16LE to ANSI/ASCII with an extra trailing CRLF on every
+    /// launch while leaving the authoritative <c>FoxGame/DLC/**</c> copies untouched), and
+    /// <c>"enforce"</c> for all other allowlisted files.
     /// </summary>
     public static string GetDefaultInstallMode(string normalizedPath)
     {
         EnsureAllowedManifestPath(normalizedPath);
-        return string.Equals(normalizedPath, BlrConstants.BlrIniRelativePath, StringComparison.Ordinal)
-            ? BlrConstants.InstallModeIfMissing
-            : BlrConstants.InstallModeEnforce;
+        if (string.Equals(normalizedPath, BlrConstants.BlrIniRelativePath, StringComparison.Ordinal) ||
+            MatchesDirectoryWildcard(
+                normalizedPath,
+                BlrConstants.LocalizationDirectory,
+                BlrConstants.LocalizationFilePrefix,
+                BlrConstants.LocalizationFileSuffix))
+        {
+            return BlrConstants.InstallModeIfMissing;
+        }
+
+        return BlrConstants.InstallModeEnforce;
     }
 
     /// <summary>

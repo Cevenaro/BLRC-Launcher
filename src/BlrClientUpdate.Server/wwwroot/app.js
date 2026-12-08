@@ -250,7 +250,7 @@ function validateAllowlistedPath(rawPath) {
       fileName.endsWith('.int') &&
       fileName.length > 'FoxGameContent_DLC_.int'.length
     ) {
-      return { ok: true, normalized: slash, defaultMode: 'enforce' };
+      return { ok: true, normalized: slash, defaultMode: 'if_missing' };
     }
 
     if (
@@ -1034,7 +1034,7 @@ function renderPublishersPage() {
         <form class="card-body stack-sm" id="form-register-publisher">
           <label class="field">
             <span class="field-label">Publisher Label</span>
-            <input class="input" id="reg-pub-name" placeholder="e.g. Operator Release Key" required />
+            <input class="input" id="reg-pub-name" placeholder="e.g. Release Signing Key" required />
           </label>
           <label class="field">
             <span class="field-label">Ed25519 Public Key (32-byte Base64)</span>

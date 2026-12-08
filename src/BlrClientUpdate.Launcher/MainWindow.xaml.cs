@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using BlrClientUpdate.P2P;
 using BlrClientUpdate.Protocol;
 using Microsoft.Win32;
 
@@ -39,11 +41,23 @@ public partial class MainWindow : Window
     private bool _isCheckingUpdates;
     private bool _isApplyingUpdate;
     private bool _isLaunching;
+    private bool _isGameRunning;
+    private bool _isStoppingHostedServer;
+    private bool _isShutdownInProgress;
+    private bool _forceClosing;
     private bool _suppressServerSelectionChanged;
+    private bool _suppressAutoStopChanged;
+
+    private bool HasActiveHostedServer => _helperClient is { HasActiveHostedMatch: true };
 
     private CancellationTokenSource? _checkCts;
     private CancellationTokenSource? _updateCts;
     private CancellationTokenSource? _serverProbeCts;
+    private CancellationTokenSource? _gameWatchCts;
+
+    private LoginPipeServer? _loginPipe;
+    private HelperSessionClient? _helperClient;
+    private Process? _gameProcess;
 
     public MainWindow()
     {
@@ -59,18 +73,105 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (_isShutdownInProgress)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (!_forceClosing && _helperClient is { HasActiveHostedMatch: true })
+        {
+            MessageBoxResult confirm = MessageBox.Show(
+                this,
+                "Server still running, are you sure you want to close?\n\nClosing the launcher will shut down your hosted server.",
+                "BLRC Launcher",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+
+            if (confirm != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            e.Cancel = true;
+            _isShutdownInProgress = true;
+            _forceClosing = true;
+            _ = ShutdownHostedServerAndCloseAsync();
+            return;
+        }
+
         _checkCts?.Cancel();
         _updateCts?.Cancel();
         _serverProbeCts?.Cancel();
+        _gameWatchCts?.Cancel();
+
+        TeardownP2pSessionSync();
         _patchService.Dispose();
         base.OnClosing(e);
+    }
+
+    private async Task ShutdownHostedServerAndCloseAsync()
+    {
+        try
+        {
+            _checkCts?.Cancel();
+            _updateCts?.Cancel();
+            _serverProbeCts?.Cancel();
+            _gameWatchCts?.Cancel();
+
+            StopHostedServerButton.IsEnabled = false;
+            PlayButton.IsEnabled = false;
+            StatusTextBlock.Text = "Shutting down hosted server before closing...";
+
+            Task shutdownTask = Task.Run(async () =>
+            {
+                HelperSessionClient? helper = _helperClient;
+                if (helper is not null)
+                {
+                    try
+                    {
+                        await Task.WhenAny(
+                            helper.StopHostedMatchAsync(),
+                            Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Best-effort graceful stop; teardown below will force-dispose.
+                    }
+                }
+
+                await TeardownP2pSessionAsync().ConfigureAwait(false);
+            });
+
+            await Task.WhenAny(shutdownTask, Task.Delay(TimeSpan.FromSeconds(5)));
+        }
+        catch
+        {
+            // Best-effort cleanup; kill-on-close Job Object terminates headless BLR.exe on process exit.
+        }
+        finally
+        {
+            _isShutdownInProgress = false;
+            await Dispatcher.InvokeAsync(Close);
+        }
     }
 
     private void ApplyInitialSettingsToUi()
     {
         InstallPathBox.Text = _settings.Install;
         OptionsTextBox.Text = _settings.Args;
-        AccountTextBox.Text = _settings.Account;
+
+        _suppressAutoStopChanged = true;
+        try
+        {
+            AutoStopOnLeaveCheckBox.IsChecked = _settings.AutoStopHostedServerOnLeave;
+        }
+        finally
+        {
+            _suppressAutoStopChanged = false;
+        }
 
         if (!string.IsNullOrEmpty(_settings.InstalledRelease))
         {
@@ -569,7 +670,7 @@ public partial class MainWindow : Window
 
     private async void OnPlayClick(object sender, RoutedEventArgs e)
     {
-        if (!_isStockExeVerified || _isApplyingUpdate || _isLaunching)
+        if (!_isStockExeVerified || _isApplyingUpdate || _isLaunching || _isGameRunning)
         {
             return;
         }
@@ -605,18 +706,42 @@ public partial class MainWindow : Window
                 }
             }
 
-            string account = (AccountTextBox.Text ?? string.Empty).Trim();
-            string password = AccountPasswordBox.Password;
+            (string? pipeName, bool reusedExistingHost) = await StartP2pSessionAsync(server.Host);
 
-            GameLauncher.LaunchGame(
-                _settings.Install,
-                server.Host,
-                server.Name,
-                cleanedArgs,
-                account,
-                password);
+            int pid;
+            try
+            {
+                pid = GameLauncher.LaunchGame(
+                    _settings.Install,
+                    server.Host,
+                    server.Name,
+                    cleanedArgs,
+                    pipeName);
 
-            Close();
+                string verifiedExePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
+                _loginPipe?.SetExpectedClient(pid, verifiedExePath);
+            }
+            catch
+            {
+                if (reusedExistingHost)
+                {
+                    await DisposeLoginPipeOnlyAsync();
+                }
+                else
+                {
+                    await TeardownP2pSessionAsync();
+                }
+                throw;
+            }
+
+            _isGameRunning = true;
+            PlayButton.Content = "GAME RUNNING (P2P HELPER ACTIVE)";
+            StatusTextBlock.Text = reusedExistingHost
+                ? $"Blacklight: Retribution is running (PID {pid}). Reattached to your active hosted server."
+                : $"Blacklight: Retribution is running (PID {pid}). Keep launcher open for P2P hosting & joining.";
+            RefreshActionStates();
+
+            _ = MonitorGameProcessAsync(pid);
         }
         catch (StockExeException ex)
         {
@@ -650,11 +775,316 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<(string? PipeName, bool ReusedExistingHost)> StartP2pSessionAsync(string serverHost)
+    {
+        bool hasProxy = GameLauncher.HasProxyDll(_settings.Install);
+        Uri targetUri = HelperSessionClient.BuildHelperWebSocketUri(serverHost);
+
+        HelperSessionClient? existing = _helperClient;
+        if (existing is not null && existing.HasActiveHostedMatch && existing.HelperUri == targetUri)
+        {
+            // Keep the active hosted server and /helper WebSocket running across BLR.exe relaunches.
+            existing.AutoStopOnLeave = _settings.AutoStopHostedServerOnLeave;
+            await DisposeLoginPipeOnlyAsync();
+
+            string? reusedPipeName = null;
+            if (hasProxy)
+            {
+                var pipe = new LoginPipeServer();
+                pipe.TokenReceived += tokenMsg =>
+                {
+                    existing.UpdateToken(tokenMsg.Token, tokenMsg.UserId, tokenMsg.Account);
+                };
+                pipe.LogoutReceived += () =>
+                {
+                    existing.OnExplicitLogout();
+                };
+                pipe.Start();
+                _loginPipe = pipe;
+                reusedPipeName = pipe.PipeName;
+            }
+
+            ApplyP2pStatusToUi(existing.CurrentStatus);
+            return (reusedPipeName, true);
+        }
+
+        await TeardownP2pSessionAsync();
+
+        string exePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
+
+        var helper = new HelperSessionClient(serverHost, exePath)
+        {
+            AutoStopOnLeave = _settings.AutoStopHostedServerOnLeave
+        };
+        helper.StatusChanged += status => Dispatcher.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(_helperClient, helper))
+            {
+                ApplyP2pStatusToUi(status);
+            }
+        });
+        _helperClient = helper;
+
+        string? pipeName = null;
+        if (hasProxy)
+        {
+            var pipe = new LoginPipeServer();
+            pipe.TokenReceived += tokenMsg =>
+            {
+                helper.UpdateToken(tokenMsg.Token, tokenMsg.UserId, tokenMsg.Account);
+            };
+            pipe.LogoutReceived += () =>
+            {
+                helper.OnExplicitLogout();
+            };
+            pipe.Start();
+            _loginPipe = pipe;
+            pipeName = pipe.PipeName;
+        }
+
+        helper.Start();
+        ApplyP2pStatusToUi(helper.CurrentStatus);
+
+        return (pipeName, false);
+    }
+
+    private async Task MonitorGameProcessAsync(int pid)
+    {
+        _gameWatchCts?.Cancel();
+        _gameWatchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _gameWatchCts = cts;
+
+        try
+        {
+            Process proc = Process.GetProcessById(pid);
+            _gameProcess = proc;
+            await proc.WaitForExitAsync(cts.Token);
+        }
+        catch (ArgumentException)
+        {
+            // Process already exited.
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch
+        {
+            // Process handle unavailable.
+        }
+        finally
+        {
+            _gameProcess?.Dispose();
+            _gameProcess = null;
+        }
+
+        if (cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (_helperClient is { HasActiveHostedMatch: true })
+        {
+            if (_settings.AutoStopHostedServerOnLeave)
+            {
+                await _helperClient.StopHostedMatchAsync();
+            }
+            else
+            {
+                // Player closed BLR.exe while hosting: keep the headless server and /helper WebSocket alive
+                // until the host clicks Stop Hosted Server, deletes the server in-game, or closes the launcher.
+                await DisposeLoginPipeOnlyAsync();
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    _isGameRunning = false;
+                    PlayButton.Content = "PLAY";
+                    StatusTextBlock.Text = "Game exited. Hosted server is still running — click PLAY to relaunch or Stop Hosted Server to shut it down.";
+                    if (_helperClient is not null)
+                    {
+                        ApplyP2pStatusToUi(_helperClient.CurrentStatus);
+                    }
+                    RefreshActionStates();
+                });
+                return;
+            }
+        }
+
+        await TeardownP2pSessionAsync();
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            _isGameRunning = false;
+            PlayButton.Content = "PLAY";
+            StatusTextBlock.Text = "Game exited. P2P helper stopped cleanly.";
+            ResetP2pUiToStandby();
+            RefreshActionStates();
+        });
+    }
+
+    private async void OnStopHostedServerClick(object sender, RoutedEventArgs e)
+    {
+        HelperSessionClient? helper = _helperClient;
+        if (helper is null || _isStoppingHostedServer)
+        {
+            return;
+        }
+
+        _isStoppingHostedServer = true;
+        StopHostedServerButton.IsEnabled = false;
+        try
+        {
+            await helper.StopHostedMatchAsync();
+
+            if (!_isGameRunning && !_isLaunching && !helper.HasActiveHostedMatch)
+            {
+                await TeardownP2pSessionAsync();
+                StatusTextBlock.Text = "Hosted server stopped cleanly.";
+                ResetP2pUiToStandby();
+            }
+        }
+        finally
+        {
+            _isStoppingHostedServer = false;
+            StopHostedServerButton.IsEnabled = true;
+            RefreshActionStates();
+        }
+    }
+
+    private async Task DisposeLoginPipeOnlyAsync()
+    {
+        LoginPipeServer? pipe = _loginPipe;
+        _loginPipe = null;
+        if (pipe is not null)
+        {
+            await pipe.DisposeAsync();
+        }
+    }
+
+    private async Task TeardownP2pSessionAsync()
+    {
+        await DisposeLoginPipeOnlyAsync();
+
+        HelperSessionClient? helper = _helperClient;
+        _helperClient = null;
+        if (helper is not null)
+        {
+            await helper.DisposeAsync();
+        }
+    }
+
+    private async Task TeardownIdleHelperIfStoppedAsync()
+    {
+        if (_isGameRunning || _isLaunching || _isStoppingHostedServer || HasActiveHostedServer || _helperClient is null)
+        {
+            return;
+        }
+
+        await TeardownP2pSessionAsync();
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (!_isGameRunning && !HasActiveHostedServer)
+            {
+                StatusTextBlock.Text = "Hosted server stopped cleanly.";
+                ResetP2pUiToStandby();
+                RefreshActionStates();
+            }
+        });
+    }
+
+    private void ResetP2pUiToStandby()
+    {
+        SetP2pBadge("standby", BadgeStyle.Neutral);
+        P2pStatusText.Text = "Starts automatically on PLAY and connects after in-game sign-in.";
+        StopHostedServerButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void TeardownP2pSessionSync()
+    {
+        try
+        {
+            Task.Run(TeardownP2pSessionAsync).Wait(TimeSpan.FromSeconds(3));
+        }
+        catch
+        {
+            // Best-effort cleanup on window close.
+        }
+    }
+
+    private void ApplyP2pStatusToUi(HelperStatusSnapshot status)
+    {
+        if (_helperClient is null || _isShutdownInProgress)
+        {
+            return;
+        }
+
+        (string badgeText, BadgeStyle style) = status.State switch
+        {
+            HelperConnectionState.WaitingForLogin => ("awaiting login", BadgeStyle.Neutral),
+            HelperConnectionState.Connecting => ("connecting", BadgeStyle.Warning),
+            HelperConnectionState.Connected => ("connected", BadgeStyle.Success),
+            HelperConnectionState.Hosting => ("hosting", BadgeStyle.Warning),
+            HelperConnectionState.Error => ("error", BadgeStyle.Error),
+            _ => ("standby", BadgeStyle.Neutral)
+        };
+
+        SetP2pBadge(badgeText, style);
+
+        if (status.HostedMatchId is not null)
+        {
+            string relayPart = !string.IsNullOrEmpty(status.RelayHost) && status.RelayRttMs is not null
+                ? $" · {status.RelayHost} ({status.RelayRttMs.Value:0} ms)"
+                : string.Empty;
+            P2pStatusText.Text =
+                $"Hosting \"{status.HostedMatchTitle}\" ({status.HostedPlayerCount}/{status.HostedMaxPlayers} players){relayPart}";
+            StopHostedServerButton.Visibility = Visibility.Visible;
+            StopHostedServerButton.IsEnabled = !_isStoppingHostedServer;
+        }
+        else
+        {
+            P2pStatusText.Text = status.Message;
+            StopHostedServerButton.Visibility = Visibility.Collapsed;
+            if (!_isGameRunning && !_isLaunching && !_isStoppingHostedServer)
+            {
+                _ = TeardownIdleHelperIfStoppedAsync();
+            }
+        }
+
+        RefreshActionStates();
+    }
+
+    private void SetP2pBadge(string text, BadgeStyle style)
+    {
+        (Brush bg, Brush border, Brush fg) = GetBadgeBrushes(style);
+        P2pBadgeBorder.Background = bg;
+        P2pBadgeBorder.BorderBrush = border;
+        P2pBadgeText.Foreground = fg;
+        P2pBadgeText.Text = text;
+    }
+
+    private void OnAutoStopOnLeaveChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressAutoStopChanged)
+        {
+            return;
+        }
+
+        bool enabled = AutoStopOnLeaveCheckBox.IsChecked == true;
+        _settings.AutoStopHostedServerOnLeave = enabled;
+        if (_helperClient is not null)
+        {
+            _helperClient.AutoStopOnLeave = enabled;
+        }
+
+        SaveCurrentUiFieldsToSettings();
+    }
+
     private void SaveCurrentUiFieldsToSettings()
     {
         _settings.Args = LauncherSettingsService.StripCredentialTokens(OptionsTextBox.Text);
-        _settings.Account = (AccountTextBox.Text ?? string.Empty).Trim();
         _settings.Selected = GetSelectedServer().Name;
+        _settings.AutoStopHostedServerOnLeave = AutoStopOnLeaveCheckBox.IsChecked == true;
         _settingsService.Save(_settings);
     }
 
@@ -685,28 +1115,30 @@ public partial class MainWindow : Window
 
     private void RefreshActionStates()
     {
-        bool busyWithWriteOrLaunch = _isApplyingUpdate || _isLaunching;
+        bool hostingActive = HasActiveHostedServer;
+        bool busyWithWriteOrLaunch = _isApplyingUpdate || _isLaunching || _isGameRunning;
+        bool busyWithInstallOrServer = busyWithWriteOrLaunch || hostingActive;
 
-        LocateButton.IsEnabled = !busyWithWriteOrLaunch && !_isVerifyingExe;
-        SettingsButton.IsEnabled = !busyWithWriteOrLaunch;
-        ServersButton.IsEnabled = !busyWithWriteOrLaunch;
-        ServerComboBox.IsEnabled = !busyWithWriteOrLaunch;
+        LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
+        SettingsButton.IsEnabled = !busyWithInstallOrServer;
+        ServersButton.IsEnabled = !busyWithInstallOrServer;
+        ServerComboBox.IsEnabled = !busyWithInstallOrServer;
 
         CheckButton.IsEnabled =
             _isStockExeVerified &&
             !_isVerifyingExe &&
             !_isCheckingUpdates &&
-            !busyWithWriteOrLaunch;
+            !busyWithInstallOrServer;
 
         UpdateButton.IsEnabled =
             _isStockExeVerified &&
             !_isVerifyingExe &&
             !_isCheckingUpdates &&
-            !busyWithWriteOrLaunch &&
+            !busyWithInstallOrServer &&
             (_lastCheckResult?.NeedsUpdate == true);
 
-        // PLAY stays enabled whenever stock BLR.exe is verified and no active download/write is running,
-        // even if the update server is offline or unconfigured.
+        // PLAY stays enabled whenever stock BLR.exe is verified and no active download/write/game is running,
+        // even if a hosted server is running in the background or the update server is offline.
         PlayButton.IsEnabled =
             _isStockExeVerified &&
             !_isVerifyingExe &&

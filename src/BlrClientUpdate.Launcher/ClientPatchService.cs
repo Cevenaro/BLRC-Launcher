@@ -196,11 +196,6 @@ public sealed class ClientPatchService : IDisposable
 
         Uri manifestUri = BuildEndpointUri(trimmedUrl, "/v1/manifest");
         string effectiveKey = ResolvePinnedKey(pinnedPublicKey);
-        if (string.IsNullOrWhiteSpace(effectiveKey))
-        {
-            throw new ClientUpdateException(
-                "No Ed25519 publisher public key is configured. Open Settings... and paste your operator's Base64 Ed25519 public key, or bake DefaultPublisherPublicKey before building.");
-        }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, manifestUri);
         ApplyStandardHeaders(request, acceptJson: true);
@@ -346,12 +341,6 @@ public sealed class ClientPatchService : IDisposable
             .ConfigureAwait(false);
 
         string effectiveKey = ResolvePinnedKey(pinnedPublicKey);
-        if (string.IsNullOrWhiteSpace(effectiveKey))
-        {
-            throw new ClientUpdateException(
-                "No Ed25519 publisher public key is configured. Open Settings... and paste your operator's Base64 Ed25519 public key, or bake DefaultPublisherPublicKey before building.");
-        }
-
         List<FileInspectionItem> toDownload = checkResult.Items
             .Where(static i => i.NeedsDownload)
             .ToList();

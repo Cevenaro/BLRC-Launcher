@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using BlrClientUpdate.Launcher;
+using BlrClientUpdate.P2P;
 using BlrClientUpdate.Protocol;
 using Xunit;
 
@@ -8,7 +9,7 @@ namespace BlrClientUpdate.Tests;
 
 public sealed class LauncherTests : IDisposable
 {
-    private const string StockLiveEnvVar = "BLR_TEST_STOCK_LIVE";
+    private static string? OptionalRealDepotLivePath => Environment.GetEnvironmentVariable("BLR_TEST_STOCK_LIVE");
 
     private readonly string _tempDir;
 
@@ -96,23 +97,20 @@ public sealed class LauncherTests : IDisposable
         await File.WriteAllBytesAsync(looseExe, [0x4D, 0x5A]);
         Assert.Throws<StockExeException>(() => StockExeVerifier.VerifyStockExe(looseExe));
 
-        string? optionalStockLive = Environment.GetEnvironmentVariable(StockLiveEnvVar);
-        if (!string.IsNullOrWhiteSpace(optionalStockLive))
+        string? realDepotLive = OptionalRealDepotLivePath;
+        if (!string.IsNullOrWhiteSpace(realDepotLive) && File.Exists(Path.Combine(realDepotLive, "Binaries", "Win32", "BLR.exe")))
         {
-            string realDepotExe = Path.Combine(optionalStockLive, "Binaries", "Win32", "BLR.exe");
-            if (File.Exists(realDepotExe))
-            {
-                string settingsPath = Path.Combine(_tempDir, "real-depot-launcher.json");
-                var settingsService = new LauncherSettingsService(settingsPath);
-                var settings = settingsService.Load();
+            string realDepotExe = Path.Combine(realDepotLive, "Binaries", "Win32", "BLR.exe");
+            string settingsPath = Path.Combine(_tempDir, "real-depot-launcher.json");
+            var settingsService = new LauncherSettingsService(settingsPath);
+            var settings = settingsService.Load();
 
-                string resolvedFromExe = await settingsService.VerifyAndSaveInstallAsync(realDepotExe, settings);
-                Assert.Equal(Path.GetFullPath(optionalStockLive), resolvedFromExe);
-                Assert.True(File.Exists(settingsPath));
+            string resolvedFromExe = await settingsService.VerifyAndSaveInstallAsync(realDepotExe, settings);
+            Assert.Equal(Path.GetFullPath(realDepotLive), resolvedFromExe);
+            Assert.True(File.Exists(settingsPath));
 
-                string resolvedFromDir = StockExeVerifier.VerifyStockExe(optionalStockLive);
-                Assert.Equal(Path.GetFullPath(optionalStockLive), resolvedFromDir);
-            }
+            string resolvedFromDir = StockExeVerifier.VerifyStockExe(realDepotLive);
+            Assert.Equal(Path.GetFullPath(realDepotLive), resolvedFromDir);
         }
     }
 
@@ -127,8 +125,8 @@ public sealed class LauncherTests : IDisposable
         var service = new LauncherSettingsService(settingsPath);
         var settings = new LauncherSettings
         {
-            Install = @"C:\Games\BLR\Live",
-            UpdateUrl = "https://updates.example.com/",
+            Install = @"A:\Games\BLR\Live",
+            UpdateUrl = "https://client-updates.blr-au.com/",
             Args = dirtyArgs,
             Account = "player1",
             Selected = "Localhost"
@@ -143,7 +141,7 @@ public sealed class LauncherTests : IDisposable
         Assert.DoesNotContain("?user=", diskJson, StringComparison.OrdinalIgnoreCase);
 
         LauncherSettings reloaded = service.Load();
-        Assert.Equal("https://updates.example.com", reloaded.UpdateUrl);
+        Assert.Equal("https://client-updates.blr-au.com", reloaded.UpdateUrl);
         Assert.Equal("-windowed -ResX=1920 -ResY=1080", reloaded.Args);
         Assert.Equal("player1", reloaded.Account);
         Assert.Equal("Localhost", reloaded.Selected);
@@ -151,28 +149,24 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
-    public void LauncherSettingsService_UsesLocalhostDefaults_AndAllowsOverridesOrOffline()
+    public void LauncherSettingsService_UsesBakedProductionDefaults_AndAllowsOverridesOrOffline()
     {
-        // 1. Fresh load with no launcher.json uses self-host localhost URL, Localhost server, and empty publisher key
+        // 1. Fresh load with no launcher.json uses baked production URL and publisher key
         string settingsPath = Path.Combine(_tempDir, "defaults-launcher.json");
         var service = new LauncherSettingsService(settingsPath);
         LauncherSettings fresh = service.Load();
-        Assert.Equal("http://127.0.0.1:5120", fresh.UpdateUrl);
+        Assert.Equal("https://client-updates.blr-au.com", fresh.UpdateUrl);
         Assert.Equal(string.Empty, fresh.PublisherKey);
-        Assert.Equal(string.Empty, fresh.EffectivePublisherKey);
-        Assert.Equal("Localhost", fresh.Selected);
-        ServerEntry onlyDefault = Assert.Single(fresh.Servers);
-        Assert.Equal("Localhost", onlyDefault.Name);
-        Assert.Equal("127.0.0.1", onlyDefault.Host);
+        Assert.Equal("We/s+4fIQf3EKDRKuCtg25pKtyoi6YP9gMNV8noCC1U=", fresh.EffectivePublisherKey);
 
         // 2. Explicit custom URL + custom publisher key override persist cleanly
         var customKey = Ed25519Signing.GenerateKeyPair();
-        fresh.UpdateUrl = "https://updates.example.com/";
+        fresh.UpdateUrl = "http://127.0.0.1:5120/";
         fresh.PublisherKey = customKey.PublicKey;
         service.Save(fresh);
 
         LauncherSettings overridden = service.Load();
-        Assert.Equal("https://updates.example.com", overridden.UpdateUrl);
+        Assert.Equal("http://127.0.0.1:5120", overridden.UpdateUrl);
         Assert.Equal(customKey.PublicKey, overridden.PublisherKey);
         Assert.Equal(customKey.PublicKey, overridden.EffectivePublisherKey);
 
@@ -187,17 +181,7 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
-    public async Task ClientPatchService_ThrowsClearError_WhenNoPublisherKeyIsConfigured()
-    {
-        using var patchService = new ClientPatchService();
-        ClientUpdateException ex = await Assert.ThrowsAsync<ClientUpdateException>(
-            () => patchService.CheckForUpdatesAsync("http://127.0.0.1:5120", _tempDir, string.Empty));
-        Assert.Contains("publisher public key", ex.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Settings", ex.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void GameLauncher_BuildsArgumentsCorrectly_WithAndWithoutProxyDll_AndCredentials()
+    public void GameLauncher_BuildsArgumentsCorrectly_WithAndWithoutProxyDll_AndNeverInjectsCredentials()
     {
         string fakeLive = Path.Combine(_tempDir, "GameLive");
         string win32 = Path.Combine(fakeLive, "Binaries", "Win32");
@@ -205,65 +189,53 @@ public sealed class LauncherTests : IDisposable
 
         Assert.False(GameLauncher.HasProxyDll(fakeLive));
 
-        // 1. Without dinput8.dll and without credentials
-        string noProxyNoCreds = GameLauncher.BuildLaunchArguments(
+        // 1. Without dinput8.dll, strips any ?user=/?password= tokens supplied in userArgs
+        string noProxyStripped = GameLauncher.BuildLaunchArguments(
             hasProxyDll: false,
-            serverTarget: "game.example.com",
-            serverName: "Community Server",
-            userArgs: "-windowed ?user=injected?password=bad");
-        Assert.Equal("-windowed", noProxyNoCreds);
-
-        // 2. Without dinput8.dll, WITH credentials
-        string noProxyWithCreds = GameLauncher.BuildLaunchArguments(
-            hasProxyDll: false,
-            serverTarget: "127.0.0.1",
-            serverName: "Localhost",
-            userArgs: "-windowed",
-            account: "player1",
-            password: "MySecretPassword");
-        Assert.Equal("?user=player1?password=MySecretPassword -windowed", noProxyWithCreds);
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed ?user=injected?password=bad -ResX=1920");
+        Assert.Equal("-windowed -ResX=1920", noProxyStripped);
+        Assert.DoesNotContain("?user=", noProxyStripped, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("?password=", noProxyStripped, StringComparison.OrdinalIgnoreCase);
 
         // Create dinput8.dll
         File.WriteAllBytes(Path.Combine(win32, "dinput8.dll"), [0x4D, 0x5A]);
         Assert.True(GameLauncher.HasProxyDll(fakeLive));
 
-        // 3. With dinput8.dll and without credentials (default port 9000)
-        string proxyNoCreds = GameLauncher.BuildLaunchArguments(
-            hasProxyDll: true,
-            serverTarget: "game.example.com",
-            serverName: "Community Server",
-            userArgs: "-windowed");
-        Assert.Equal("-windowed -Region=0 -serverurl=game.example.com -servername=\"Community Server\"", proxyNoCreds);
+        // 2. With dinput8.dll (default port 9000) and random blr-p2p pipe name
+        string pipeName = LoginPipeServer.GenerateRandomPipeName();
+        Assert.StartsWith("blr-p2p-", pipeName, StringComparison.Ordinal);
+        Assert.Equal(40, pipeName.Length);
 
-        // 4. With dinput8.dll, custom port, and full credentials
-        string proxyCustomPortWithCreds = GameLauncher.BuildLaunchArguments(
+        string proxyDefaultPort = GameLauncher.BuildLaunchArguments(
+            hasProxyDll: true,
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed ?user=leaked?password=secret",
+            helperPipeName: pipeName);
+        Assert.Equal(
+            $"-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -helperpipe={pipeName}",
+            proxyDefaultPort);
+        Assert.DoesNotContain("?user=", proxyDefaultPort, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("?password=", proxyDefaultPort, StringComparison.OrdinalIgnoreCase);
+
+        // 3. With dinput8.dll and custom auth port
+        string proxyCustomPort = GameLauncher.BuildLaunchArguments(
             hasProxyDll: true,
             serverTarget: "127.0.0.1:19000",
-            serverName: "Localhost",
+            serverName: "(LOCAL)",
             userArgs: "-windowed",
-            account: " tester?\" ",
-            password: " pass word?\" ");
+            helperPipeName: pipeName);
         Assert.Equal(
-            "?user=tester?password=password -windowed -Region=0 -serverurl=127.0.0.1 -authport=19000 -servername=\"Localhost\"",
-            proxyCustomPortWithCreds);
-
-        // 5. Partial credentials (account filled, password empty) -> no ?user=/?password= prepended
-        string partialCreds = GameLauncher.BuildLaunchArguments(
-            hasProxyDll: true,
-            serverTarget: "127.0.0.1",
-            serverName: "Localhost",
-            userArgs: "-windowed",
-            account: "tester",
-            password: "");
-        Assert.DoesNotContain("?user=", partialCreds, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("?password=", partialCreds, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("-windowed -Region=0 -serverurl=127.0.0.1 -servername=\"Localhost\"", partialCreds);
+            $"-windowed -Region=0 -serverurl=127.0.0.1 -authport=19000 -servername=\"(LOCAL)\" -helperpipe={pipeName}",
+            proxyCustomPort);
     }
 
     [Fact]
     public void GameLauncher_SplitHostPort_HandlesDefaultAndCustomPorts()
     {
-        Assert.Equal(("game.example.com", 9000), GameLauncher.SplitHostPort("game.example.com"));
+        Assert.Equal(("au-main.blr-au.com", 9000), GameLauncher.SplitHostPort("au-main.blr-au.com"));
         Assert.Equal(("127.0.0.1", 19005), GameLauncher.SplitHostPort(" 127.0.0.1:19005 "));
         Assert.Equal(("", 9000), GameLauncher.SplitHostPort("   "));
     }

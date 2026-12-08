@@ -112,9 +112,9 @@ public static class GameLauncher
     }
 
     /// <summary>
-    /// Sanitizes an account or password field by stripping whitespace, <c>'?'</c>, and <c>'"'</c>.
+    /// Sanitizes a named-pipe name token to strictly URL-safe / pipe-safe ASCII characters (<c>[A-Za-z0-9_-]</c>).
     /// </summary>
-    public static string SanitizeCredentialToken(string? value)
+    private static string SanitizePipeToken(string? value)
     {
         if (string.IsNullOrEmpty(value))
         {
@@ -124,12 +124,13 @@ public static class GameLauncher
         var sb = new StringBuilder(value.Length);
         foreach (char ch in value)
         {
-            if (char.IsWhiteSpace(ch) || ch is '?' or '"')
+            if ((ch >= 'A' && ch <= 'Z') ||
+                (ch >= 'a' && ch <= 'z') ||
+                (ch >= '0' && ch <= '9') ||
+                ch is '-' or '_')
             {
-                continue;
+                sb.Append(ch);
             }
-
-            sb.Append(ch);
         }
 
         return sb.ToString();
@@ -137,35 +138,23 @@ public static class GameLauncher
 
     /// <summary>
     /// Builds the command-line argument string passed to <c>BLR.exe</c>.
-    /// Credentials (<c>?user=...&amp;password=...</c> in UE3 URL syntax <c>?user=&lt;account&gt;?password=&lt;password&gt;</c>)
-    /// are prepended as the first argument ONLY when both sanitized <paramref name="account"/> and <paramref name="password"/>
-    /// are non-empty.
+    /// Never injects <c>?user=</c> or <c>?password=</c> credentials onto the process command line.
+    /// When <paramref name="hasProxyDll"/> is <see langword="true"/> and <paramref name="helperPipeName"/>
+    /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>.
     /// </summary>
     public static string BuildLaunchArguments(
         bool hasProxyDll,
         string serverTarget,
         string serverName,
         string? userArgs,
-        string? account = null,
-        string? password = null)
+        string? helperPipeName = null)
     {
         (string cleanHost, int port) = SplitHostPort(serverTarget);
         string cleanedUserArgs = LauncherSettingsService.StripCredentialTokens(userArgs);
 
-        string tail = hasProxyDll
-            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName)
+        return hasProxyDll
+            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName)
             : cleanedUserArgs;
-
-        string cleanUser = SanitizeCredentialToken(account);
-        string cleanPass = SanitizeCredentialToken(password);
-
-        if (cleanUser.Length > 0 && cleanPass.Length > 0)
-        {
-            string credArg = $"?user={cleanUser}?password={cleanPass}";
-            return tail.Length > 0 ? $"{credArg} {tail}" : credArg;
-        }
-
-        return tail;
     }
 
     /// <summary>
@@ -177,8 +166,7 @@ public static class GameLauncher
         string serverTarget,
         string serverName,
         string? userArgs,
-        string? account = null,
-        string? password = null)
+        string? helperPipeName = null)
     {
         string verifiedLiveRoot = StockExeVerifier.VerifyStockExe(liveRoot);
         string exePath = StockExeVerifier.GetExpectedExePath(verifiedLiveRoot);
@@ -192,7 +180,7 @@ public static class GameLauncher
         }
 
         bool hasProxy = HasProxyDll(verifiedLiveRoot);
-        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, account, password);
+        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName);
 
         if (hasProxy)
         {
@@ -212,9 +200,14 @@ public static class GameLauncher
         return LaunchSuspendedWithRdataFallback(exePath, win32Dir, cleanHost, port, arguments);
     }
 
-    private static string BuildProxyCliTail(string cleanedArgs, string cleanHost, int port, string serverName)
+    private static string BuildProxyCliTail(
+        string cleanedArgs,
+        string cleanHost,
+        int port,
+        string serverName,
+        string? helperPipeName)
     {
-        var parts = new List<string>(5);
+        var parts = new List<string>(6);
         if (cleanedArgs.Length > 0)
         {
             parts.Add(cleanedArgs);
@@ -249,6 +242,12 @@ public static class GameLauncher
         if (safeName.Length > 0 && !cleanedArgs.Contains("-servername=", StringComparison.OrdinalIgnoreCase))
         {
             parts.Add($"-servername=\"{safeName}\"");
+        }
+
+        string cleanPipe = SanitizePipeToken(helperPipeName);
+        if (cleanPipe.Length > 0 && !cleanedArgs.Contains("-helperpipe=", StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add($"-helperpipe={cleanPipe}");
         }
 
         return string.Join(' ', parts);

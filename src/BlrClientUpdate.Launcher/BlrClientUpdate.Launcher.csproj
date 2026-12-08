@@ -7,7 +7,10 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>BLRC Launcher</AssemblyName>
     <RootNamespace>BlrClientUpdate.Launcher</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.3</Version>
+    <AssemblyVersion>1.0.3.0</AssemblyVersion>
+    <FileVersion>1.0.3.0</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>BLRC Launcher 1.40</Product>
     <Description>Standalone Windows launcher and delta patch updater for Blacklight: Retribution v1.40</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -22,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BlrClientUpdate.Protocol\BlrClientUpdate.Protocol.csproj" />
+    <ProjectReference Include="..\BlrClientUpdate.P2P\BlrClientUpdate.P2P.csproj" />
   </ItemGroup>
 
 </Project>

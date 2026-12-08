@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\BlrClientUpdate.Server\BlrClientUpdate.Server.csproj" />
     <ProjectReference Include="..\..\src\BlrClientUpdate.Cli\BlrClientUpdate.Cli.csproj" />
     <ProjectReference Include="..\..\src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj" />
+    <ProjectReference Include="..\..\src\BlrClientUpdate.P2P\BlrClientUpdate.P2P.csproj" />
   </ItemGroup>
 
 </Project>

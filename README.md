@@ -1,14 +1,15 @@
 # BLRC Launcher & Client Update Server v1.40
 
-**Version:** `BLRC Launcher 1.40 v1.0.0`
+**Version:** `BLRC Launcher 1.40 v1.0.3`
 
 Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
-- **`BLRC Launcher.exe`** — standalone Windows WPF player launcher that verifies untouched stock v1.40 `BLR.exe`, validates Ed25519-signed release manifests, downloads only missing/outdated SHA-256 delta blobs, and launches the game against your chosen Main Server.
+- **`BLRC Launcher.exe`** — standalone Windows WPF player launcher that verifies untouched stock v1.40 `BLR.exe`, validates Ed25519-signed release manifests, downloads only missing/outdated SHA-256 delta blobs, launches the game against your chosen Main Server, and runs the native C# P2P match helper.
+- **`BlrClientUpdate.P2P`** — native C# P2P player-hosted server helper (strict W^X headless `BLR.exe` host, mutually authenticated named pipe token handoff, local XXTEA PWAPI shim, and side-by-side SHA-256-verified `libjuice` ICE/STUN/TURN transport).
 - **`BlrClientUpdate.Server`** — dual-port ASP.NET Core client patch server with an embedded Admin Web UI (`:5020`) and a read-only Public Player API (`:5120`).
 - **`BlrClientUpdate.Cli`** — operator publisher CLI for offline Ed25519 key generation, `Live` tree scanning, deduplicated blob uploads, manifest signing, and instant rollback.
 - **`BlrClientUpdate.Protocol`** — shared Ed25519/SHA-256 verification, allowlist rules, and stock `BLR.exe` pinning library.
 
-> **Self-Host Defaults:** The launcher defaults to `http://127.0.0.1:5120`, game server `Localhost (127.0.0.1)`, and an empty built-in publisher public key so you can configure your own operator key in **Settings...** or bake it into `LauncherSettingsService.cs` before publishing a binary.
+> **Pre-Configured & Modifiable Defaults:** The launcher ships pre-configured for the community update server (`https://client-updates.blr-au.com`, publisher key fingerprint `9ded:5678:4082:b209:7b18:ed58:9733:bcef`) and Main Server `US / AU (au-main.blr-au.com)` alongside `Localhost (127.0.0.1)`. Every setting — Update URL, Publisher Public Key, and Game Servers — can be changed at any time via **Settings...**, **Servers...**, or `launcher.json` (or edited in `LauncherSettingsService.cs` before compiling your own build).
 
 ---
 
@@ -85,11 +86,11 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
    - `DefaultPublisherPublicKey` & `DefaultPublisherKeyFingerprint` — from `dotnet run --project src/BlrClientUpdate.Cli -- pubkey`
    - `DefaultSelectedServerName` & `GetDefaultServers()` — your Main Server host(s)
    *(Players can also configure all of these at runtime via **Settings...** and **Servers...**, saved beside the exe in `launcher.json`.)*
-2. Build the self-contained single-file executable:
+2. Build the self-contained launcher folder and release `.zip`:
    ```powershell
    .\build-launcher.ps1
    ```
-   Output: `dist\BLRC Launcher.exe`.
+   Output: `dist\BLRC Launcher\BLRC Launcher.exe` (with side-by-side Microsoft-signed .NET 9 runtime DLLs and `juice.dll`) and `dist\BLRC Launcher v1.0.3.zip`.
 
 ---
 
@@ -109,13 +110,14 @@ To also run the optional read-only stock `BLR.exe` verification checks against a
 .
 ├── src/
 │   ├── BlrClientUpdate.Protocol/  # Ed25519 signing/verification, allowlist rules, stock BLR.exe pin
+│   ├── BlrClientUpdate.P2P/       # Native C# P2P match helper (strict W^X headless host, ICE/TURN via juice.dll)
 │   ├── BlrClientUpdate.Server/    # Dual-port ASP.NET Core server (:5020 Admin + wwwroot SPA, :5120 Public)
 │   ├── BlrClientUpdate.Cli/       # Operator CLI (keygen, pubkey, add-server, scan, build-envelope, push, status, activate)
-│   └── BlrClientUpdate.Launcher/  # Windows WPF single-file player launcher (BLRC Launcher.exe)
+│   └── BlrClientUpdate.Launcher/  # Windows WPF player launcher (BLRC Launcher.exe)
 ├── tests/
-│   └── BlrClientUpdate.Tests/     # xUnit protocol, launcher, IP allowlist/proxy, and end-to-end suite
+│   └── BlrClientUpdate.Tests/     # xUnit protocol, P2P, launcher, IP allowlist/proxy, and end-to-end suite
 ├── deploy/                        # Example Cloudflare Tunnel and Nginx TLS reverse-proxy configs
-├── build-launcher.ps1             # Publishes self-contained single-file dist/BLRC Launcher.exe
+├── build-launcher.ps1             # Publishes self-contained dist/BLRC Launcher/ and release zip
 ├── Dockerfile                     # Multi-stage Alpine .NET 9 container build for BlrClientUpdate.Server
 ├── docker-compose.yml             # Local/VM Compose stack with optional cloudflared tunnel profile
 ├── .env.oci.example               # Annotated environment template for hardened VM deployment
