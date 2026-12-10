@@ -158,17 +158,23 @@ public sealed class P2pTests : IDisposable
                 return Task.FromResult<JoinTicket?>(null);
             });
 
-            await using var shim = new LocalShimServer(tickets, serverUserId: 1004, roles: roles);
+            var logs = new List<string>();
+            await using var shim = new LocalShimServer(
+                tickets,
+                serverUserId: 1004,
+                roles: roles,
+                log: msg => { lock (logs) logs.Add(msg); });
             shim.Start();
             Assert.Equal("127.0.0.3", shim.BoundHost);
 
-            // 1. Auth Hello + Login
+            // 1. Auth Hello + Login (use a sentinel secret in payload to verify it is never logged)
+            const string sentinelSecret = "SecretShimCredential_987654321";
             using (var auth = new TcpClient())
             {
                 await auth.ConnectAsync(shim.BoundHost, roles["auth"]);
                 await using NetworkStream s = auth.GetStream();
                 await s.WriteAsync(PwWireCodec.Encode(PwMessageType.Hello, "T"));
-                await s.WriteAsync(PwWireCodec.Encode(PwMessageType.Login, "gameserver:shim"));
+                await s.WriteAsync(PwWireCodec.Encode(PwMessageType.Login, $"gameserver:{sentinelSecret}"));
                 List<PwMessage> replies = await ReadPwMessagesAsync(s, expectedCount: 2);
                 Assert.Equal(PwMessageType.Hello, replies[0].Type);
                 Assert.Equal("T", replies[0].Text);
@@ -176,19 +182,40 @@ public sealed class P2pTests : IDisposable
                 Assert.Equal("T:0:1:1004:1:", replies[1].Text);
             }
 
-            // 2. Item Hello + QueryBasicProfile + QueryInventory
+            // 2. Item Hello + Login + QueryBasicProfile + QueryInventory
             using (var item = new TcpClient())
             {
                 await item.ConnectAsync(shim.BoundHost, roles["item"]);
                 await using NetworkStream s = item.GetStream();
                 await s.WriteAsync(PwWireCodec.Encode(PwMessageType.Hello, "T"));
+                await s.WriteAsync(PwWireCodec.Encode(PwMessageType.Login, $"gameserver:{sentinelSecret}"));
                 await s.WriteAsync(PwWireCodec.Encode(PwMessageType.QueryBasicProfile, "77"));
                 await s.WriteAsync(PwWireCodec.Encode(PwMessageType.QueryInventory, "77:T"));
                 await s.WriteAsync(PwWireCodec.Encode(PwMessageType.QueryBasicProfile, "999"));
-                List<PwMessage> replies = await ReadPwMessagesAsync(s, expectedCount: 4);
-                Assert.Equal("T:77:Agent77", replies[1].Text);
-                Assert.Equal("T:77:INV", replies[2].Text);
-                Assert.Equal("F:999", replies[3].Text);
+                List<PwMessage> replies = await ReadPwMessagesAsync(s, expectedCount: 5);
+                Assert.Equal("T", replies[1].Text);
+                Assert.Equal("T:77:Agent77", replies[2].Text);
+                Assert.Equal("T:77:INV", replies[3].Text);
+                Assert.Equal("F:999", replies[4].Text);
+            }
+
+            string[] snapshot;
+            lock (logs)
+            {
+                snapshot = logs.ToArray();
+            }
+
+            Assert.Contains(snapshot, static m => m.Contains("127.0.0.3", StringComparison.Ordinal));
+            Assert.Contains(snapshot, static m => m.Contains("[auth]", StringComparison.Ordinal) && m.Contains("Login", StringComparison.Ordinal));
+            Assert.Contains(snapshot, static m => m.Contains("[item]", StringComparison.Ordinal) && m.Contains("Login", StringComparison.Ordinal));
+            Assert.Contains(snapshot, static m => m.Contains("QueryBasicProfile", StringComparison.Ordinal) && m.Contains("user_id=77", StringComparison.Ordinal) && m.Contains("hit", StringComparison.Ordinal));
+            Assert.Contains(snapshot, static m => m.Contains("QueryInventory", StringComparison.Ordinal) && m.Contains("user_id=77", StringComparison.Ordinal) && m.Contains("hit", StringComparison.Ordinal));
+            Assert.Contains(snapshot, static m => m.Contains("QueryBasicProfile", StringComparison.Ordinal) && m.Contains("user_id=999", StringComparison.Ordinal) && m.Contains("miss", StringComparison.Ordinal));
+            foreach (string entry in snapshot)
+            {
+                Assert.DoesNotContain(sentinelSecret, entry, StringComparison.Ordinal);
+                Assert.DoesNotContain("Agent77", entry, StringComparison.Ordinal);
+                Assert.DoesNotContain("T:77:INV", entry, StringComparison.Ordinal);
             }
         }
         finally
@@ -691,6 +718,12 @@ public sealed class P2pTests : IDisposable
         // Tick cave builds clean x86 machine code.
         byte[] cave = BlrEnginePatcher.BuildTickCave(0x20000000);
         Assert.True(cave.Length is > 50 and < 128);
+
+        // Verify Region 0 force patch (OnlineSubsystemPW::Init @ 0x00BF8EE7) and headless -Region=0 launch arg.
+        PatchEntry regionPatch = Assert.Single(BlrEnginePatcher.Patches, static p => p.Address == 0x00BF8EE7);
+        Assert.Equal("0FB606", Convert.ToHexString(regionPatch.Original));
+        Assert.Equal("31C090", Convert.ToHexString(regionPatch.Patched));
+        Assert.Contains("-Region=0", HeadlessServerHost.HeadlessLaunchArgs, StringComparison.Ordinal);
 
         // Verify every patch VA, original bytes, tick site, and RegionHosts against real stock BLR.exe if present.
         string? realDepotExe = GetOptionalRealDepotExePath();

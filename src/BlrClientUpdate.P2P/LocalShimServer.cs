@@ -124,6 +124,7 @@ public sealed class LocalShimServer : IAsyncDisposable
     private readonly int _serverUserId;
     private readonly IReadOnlyDictionary<string, int> _roles;
     private readonly string[] _candidateHosts;
+    private readonly Action<string>? _log;
     private readonly List<TcpListener> _listeners = [];
     private readonly List<Task> _acceptTasks = [];
     private CancellationTokenSource? _cts;
@@ -132,12 +133,14 @@ public sealed class LocalShimServer : IAsyncDisposable
         JoinTicketCache tickets,
         int serverUserId = 1004,
         IReadOnlyDictionary<string, int>? roles = null,
-        IEnumerable<string>? candidateHosts = null)
+        IEnumerable<string>? candidateHosts = null,
+        Action<string>? log = null)
     {
         _tickets = tickets;
         _serverUserId = serverUserId;
         _roles = roles ?? DefaultRoles;
         _candidateHosts = candidateHosts?.ToArray() ?? DefaultLoopbackCandidates;
+        _log = log;
     }
 
     public string BoundHost { get; private set; } = string.Empty;
@@ -172,6 +175,7 @@ public sealed class LocalShimServer : IAsyncDisposable
                     _listeners.Add(listener);
                     _acceptTasks.Add(Task.Run(() => AcceptLoopAsync(role, listener, _cts.Token)));
                 }
+                _log?.Invoke($"LocalShimServer listening on {BoundHost} ({string.Join(", ", _roles.Select(static kv => $"{kv.Key}:{kv.Value}"))})");
                 return;
             }
             catch (SocketException ex)
@@ -293,6 +297,7 @@ public sealed class LocalShimServer : IAsyncDisposable
             string reply = role.Equals("auth", StringComparison.OrdinalIgnoreCase)
                 ? $"T:0:1:{_serverUserId}:1:"
                 : "T";
+            _log?.Invoke($"LocalShimServer [{role}] Login accepted");
             await stream.WriteAsync(PwWireCodec.Encode(PwMessageType.Login, reply), ct).ConfigureAwait(false);
             return;
         }
@@ -305,6 +310,11 @@ public sealed class LocalShimServer : IAsyncDisposable
             JoinTicket? ticket = userId > 0
                 ? await _tickets.GetAsync(userId, ct).ConfigureAwait(false)
                 : null;
+
+            string queryName = message.Type == PwMessageType.QueryBasicProfile
+                ? "QueryBasicProfile"
+                : "QueryInventory";
+            _log?.Invoke($"LocalShimServer [item] {queryName} user_id={userId}: {(ticket is not null ? "hit" : "miss")}");
 
             byte[] response = ticket is null
                 ? PwWireCodec.Encode(message.Type, $"F:{userId}")

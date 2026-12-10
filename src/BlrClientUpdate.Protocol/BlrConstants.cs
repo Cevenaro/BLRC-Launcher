@@ -6,16 +6,16 @@ namespace BlrClientUpdate.Protocol;
 public static class BlrConstants
 {
     /// <summary>Window and product title displayed by the standalone player launcher.</summary>
-    public const string LauncherDisplayTitle = "BLRC Launcher 1.40 v1.0.3";
+    public const string LauncherDisplayTitle = "BLRC Launcher 1.40 v1.0.4";
 
     /// <summary>Alias for <see cref="LauncherDisplayTitle"/>.</summary>
     public const string LauncherWindowTitle = LauncherDisplayTitle;
 
     /// <summary>Program version of the launcher and client update tooling.</summary>
-    public const string ProgramVersion = "v1.0.3";
+    public const string ProgramVersion = "v1.0.4";
 
     /// <summary>HTTP User-Agent string sent by the launcher and CLI.</summary>
-    public const string UserAgent = "BLRC-Launcher/v1.0.3";
+    public const string UserAgent = "BLRC-Launcher/v1.0.4";
 
     /// <summary>Normalized forward-slash path to stock v1.40 <c>BLR.exe</c> relative to <c>Live/</c>.</summary>
     public const string StockExeRelativePath = "Binaries/Win32/BLR.exe";

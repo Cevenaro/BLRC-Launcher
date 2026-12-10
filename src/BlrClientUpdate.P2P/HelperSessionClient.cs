@@ -943,7 +943,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
         }
 
         _ticketCache ??= new JoinTicketCache(RequestJoinTicketAsync, TimeSpan.FromSeconds(300));
-        _shim = new LocalShimServer(_ticketCache);
+        _shim = new LocalShimServer(_ticketCache, log: _log);
         _shim.Start();
     }
 

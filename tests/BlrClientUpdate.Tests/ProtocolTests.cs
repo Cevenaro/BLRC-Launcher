@@ -15,9 +15,9 @@ public sealed class ProtocolTests
     [Fact]
     public void StockConstants_AndDefaultPublisherFingerprint_MatchSpec()
     {
-        Assert.Equal("BLRC Launcher 1.40 v1.0.3", BlrConstants.LauncherDisplayTitle);
-        Assert.Equal("v1.0.3", BlrConstants.ProgramVersion);
-        Assert.Equal("BLRC-Launcher/v1.0.3", BlrConstants.UserAgent);
+        Assert.Equal("BLRC Launcher 1.40 v1.0.4", BlrConstants.LauncherDisplayTitle);
+        Assert.Equal("v1.0.4", BlrConstants.ProgramVersion);
+        Assert.Equal("BLRC-Launcher/v1.0.4", BlrConstants.UserAgent);
         Assert.Equal("Binaries/Win32/BLR.exe", BlrConstants.StockExeRelativePath);
         Assert.Equal(20_518_400L, BlrConstants.StockExeSize);
         Assert.Equal(

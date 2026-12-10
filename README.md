@@ -1,6 +1,6 @@
 # BLRC Launcher & Client Update Server v1.40
 
-**Version:** `BLRC Launcher 1.40 v1.0.3`
+**Version:** `BLRC Launcher 1.40 v1.0.4`
 
 Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
 - **`BLRC Launcher.exe`** — standalone Windows WPF player launcher that verifies untouched stock v1.40 `BLR.exe`, validates Ed25519-signed release manifests, downloads only missing/outdated SHA-256 delta blobs, launches the game against your chosen Main Server, and runs the native C# P2P match helper.

@@ -1,7 +1,7 @@
 <Window x:Class="BlrClientUpdate.Launcher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BLRC Launcher 1.40 v1.0.3"
+        Title="BLRC Launcher 1.40 v1.0.4"
         Icon="Assets/app.ico"
         Width="780"
         Height="744"
@@ -34,7 +34,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                <TextBlock Text="BLRC Launcher 1.40 v1.0.3"
+                <TextBlock Text="BLRC Launcher 1.40 v1.0.4"
                            Foreground="#F97316"
                            FontFamily="Segoe UI"
                            FontSize="20"

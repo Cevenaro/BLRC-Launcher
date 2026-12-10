@@ -91,6 +91,8 @@ public sealed class HeadlessServerHost : IAsyncDisposable
     private const int BanListPropertyId = 268435606;
     private const int MutatorSettingPropertyId = 268435601;
 
+    public const string HeadlessLaunchArgs = "?user=gameserver?password=shim -Region=0 -unattended -nosplash";
+
     /// <summary>
     /// Keys that <c>FoxGame.UpdateCacheFromGameSettingsForInitGame</c> reads only at match initialization
     /// and therefore require a clean headless restart when modified.
@@ -254,7 +256,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
         try
         {
             CheckBoot(deadline, "launch", ct);
-            _proc = Win32Process.LaunchSuspended(_exePath, "?user=gameserver?password=shim -unattended -nosplash", workingDir, hidden: true);
+            _proc = Win32Process.LaunchSuspended(_exePath, HeadlessLaunchArgs, workingDir, hidden: true);
             _engine = new BlrEnginePatcher(_proc, () => _cancelled || ct.IsCancellationRequested);
 
             CheckBoot(deadline, "patching", ct);
@@ -316,7 +318,8 @@ public sealed class HeadlessServerHost : IAsyncDisposable
 
             _engine.MarkServer();
             Thread.Sleep(1000);
-            LoginMain();
+            bool loggedIn = LoginMain();
+            _log?.Invoke($"Headless server LoginMain({_shimHost}) => {loggedIn}");
             Relisten();
 
             if (_engine.GetNetDriver() == 0)
