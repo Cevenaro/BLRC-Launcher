@@ -233,6 +233,42 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public void BuildLaunchArguments_AddsScopeFixOnlyWithProxy()
+    {
+        string withScope = GameLauncher.BuildLaunchArguments(
+            hasProxyDll: true,
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed",
+            scopeFix302: true);
+        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix", withScope);
+
+        string userFlagOnce = GameLauncher.BuildLaunchArguments(
+            hasProxyDll: true,
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed -scopefix",
+            scopeFix302: true);
+        Assert.Single(userFlagOnce.Split(' '), part => part.Equals("-scopefix", StringComparison.OrdinalIgnoreCase));
+
+        string off = GameLauncher.BuildLaunchArguments(
+            hasProxyDll: true,
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed",
+            scopeFix302: false);
+        Assert.DoesNotContain("-scopefix", off, StringComparison.OrdinalIgnoreCase);
+
+        string noProxy = GameLauncher.BuildLaunchArguments(
+            hasProxyDll: false,
+            serverTarget: "au-main.blr-au.com",
+            serverName: "US / AU",
+            userArgs: "-windowed",
+            scopeFix302: true);
+        Assert.Equal("-windowed", noProxy);
+    }
+
+    [Fact]
     public void GameLauncher_SplitHostPort_HandlesDefaultAndCustomPorts()
     {
         Assert.Equal(("au-main.blr-au.com", 9000), GameLauncher.SplitHostPort("au-main.blr-au.com"));

@@ -47,6 +47,7 @@ public partial class MainWindow : Window
     private bool _forceClosing;
     private bool _suppressServerSelectionChanged;
     private bool _suppressAutoStopChanged;
+    private bool _suppressScopeFixChanged;
 
     private bool HasActiveHostedServer => _helperClient is { HasActiveHostedMatch: true };
 
@@ -162,6 +163,16 @@ public partial class MainWindow : Window
     {
         InstallPathBox.Text = _settings.Install;
         OptionsTextBox.Text = _settings.Args;
+
+        _suppressScopeFixChanged = true;
+        try
+        {
+            ScopeFixCheckBox.IsChecked = _settings.ScopeFix302;
+        }
+        finally
+        {
+            _suppressScopeFixChanged = false;
+        }
 
         _suppressAutoStopChanged = true;
         try
@@ -716,7 +727,8 @@ public partial class MainWindow : Window
                     server.Host,
                     server.Name,
                     cleanedArgs,
-                    pipeName);
+                    pipeName,
+                    _settings.ScopeFix302);
 
                 string verifiedExePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
                 _loginPipe?.SetExpectedClient(pid, verifiedExePath);
@@ -1077,6 +1089,17 @@ public partial class MainWindow : Window
             _helperClient.AutoStopOnLeave = enabled;
         }
 
+        SaveCurrentUiFieldsToSettings();
+    }
+
+    private void OnScopeFixChanged(object sender, RoutedEventArgs e)
+    {
+        if (_suppressScopeFixChanged || _settings is null)
+        {
+            return;
+        }
+
+        _settings.ScopeFix302 = ScopeFixCheckBox.IsChecked == true;
         SaveCurrentUiFieldsToSettings();
     }
 

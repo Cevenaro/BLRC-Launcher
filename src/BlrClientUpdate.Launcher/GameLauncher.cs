@@ -140,20 +140,22 @@ public static class GameLauncher
     /// Builds the command-line argument string passed to <c>BLR.exe</c>.
     /// Never injects <c>?user=</c> or <c>?password=</c> credentials onto the process command line.
     /// When <paramref name="hasProxyDll"/> is <see langword="true"/> and <paramref name="helperPipeName"/>
-    /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>.
+    /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>. With the proxy and
+    /// <paramref name="scopeFix302"/>, appends <c>-scopefix</c>.
     /// </summary>
     public static string BuildLaunchArguments(
         bool hasProxyDll,
         string serverTarget,
         string serverName,
         string? userArgs,
-        string? helperPipeName = null)
+        string? helperPipeName = null,
+        bool scopeFix302 = false)
     {
         (string cleanHost, int port) = SplitHostPort(serverTarget);
         string cleanedUserArgs = LauncherSettingsService.StripCredentialTokens(userArgs);
 
         return hasProxyDll
-            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName)
+            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName, scopeFix302)
             : cleanedUserArgs;
     }
 
@@ -166,7 +168,8 @@ public static class GameLauncher
         string serverTarget,
         string serverName,
         string? userArgs,
-        string? helperPipeName = null)
+        string? helperPipeName = null,
+        bool scopeFix302 = false)
     {
         string verifiedLiveRoot = StockExeVerifier.VerifyStockExe(liveRoot);
         string exePath = StockExeVerifier.GetExpectedExePath(verifiedLiveRoot);
@@ -180,7 +183,7 @@ public static class GameLauncher
         }
 
         bool hasProxy = HasProxyDll(verifiedLiveRoot);
-        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName);
+        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName, scopeFix302);
 
         if (hasProxy)
         {
@@ -205,9 +208,10 @@ public static class GameLauncher
         string cleanHost,
         int port,
         string serverName,
-        string? helperPipeName)
+        string? helperPipeName,
+        bool scopeFix302)
     {
-        var parts = new List<string>(6);
+        var parts = new List<string>(7);
         if (cleanedArgs.Length > 0)
         {
             parts.Add(cleanedArgs);
@@ -248,6 +252,11 @@ public static class GameLauncher
         if (cleanPipe.Length > 0 && !cleanedArgs.Contains("-helperpipe=", StringComparison.OrdinalIgnoreCase))
         {
             parts.Add($"-helperpipe={cleanPipe}");
+        }
+
+        if (scopeFix302 && !cleanedArgs.Contains("-scopefix", StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add("-scopefix");
         }
 
         return string.Join(' ', parts);
