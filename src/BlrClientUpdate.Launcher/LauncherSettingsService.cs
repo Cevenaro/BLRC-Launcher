@@ -53,6 +53,9 @@ public sealed class LauncherSettings
     [JsonPropertyName("auto_stop_hosted_server_on_leave")]
     public bool AutoStopHostedServerOnLeave { get; set; }
 
+    [JsonPropertyName("scope_fix_302")]
+    public bool ScopeFix302 { get; set; } = LauncherSettingsService.DefaultScopeFix302;
+
     /// <summary>
     /// Returns the configured publisher public key override when non-empty, or the default pinned key.
     /// </summary>
@@ -88,6 +91,9 @@ public sealed class LauncherSettingsService
 
     /// <summary>Default UE3 launch option flags.</summary>
     public const string DefaultLaunchArgs = "-windowed";
+
+    /// <summary>Default for the Y-FOV scope fix option (<c>-scopefix</c>).</summary>
+    public const bool DefaultScopeFix302 = false;
 
     /// <summary>Default selected game server entry name.</summary>
     public const string DefaultSelectedServerName = "US / AU";
@@ -257,6 +263,7 @@ public sealed class LauncherSettingsService
         settings.Servers = clean.Servers;
         settings.Account = clean.Account;
         settings.AutoStopHostedServerOnLeave = clean.AutoStopHostedServerOnLeave;
+        settings.ScopeFix302 = clean.ScopeFix302;
     }
 
     /// <summary>
@@ -343,7 +350,8 @@ public sealed class LauncherSettingsService
             Selected = selected,
             Servers = validServers,
             Account = (source.Account ?? string.Empty).Trim(),
-            AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave
+            AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave,
+            ScopeFix302 = source.ScopeFix302
         };
     }
 
