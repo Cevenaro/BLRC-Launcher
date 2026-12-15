@@ -93,7 +93,7 @@ public sealed class LauncherSettingsService
     public const string DefaultLaunchArgs = "-windowed";
 
     /// <summary>Default for the Y-FOV scope fix option (<c>-scopefix</c>).</summary>
-    public const bool DefaultScopeFix302 = true;
+    public const bool DefaultScopeFix302 = false;
 
     /// <summary>Default selected game server entry name.</summary>
     public const string DefaultSelectedServerName = "US / AU";
