@@ -269,6 +269,23 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
+    public void LauncherSettingsService_ScopeFix302_DefaultsFalse_AndPersistsTrue()
+    {
+        string settingsPath = Path.Combine(_tempDir, "scope-fix-launcher.json");
+        var service = new LauncherSettingsService(settingsPath);
+
+        LauncherSettings defaults = service.Load();
+        Assert.False(LauncherSettingsService.DefaultScopeFix302);
+        Assert.False(defaults.ScopeFix302);
+
+        defaults.ScopeFix302 = true;
+        service.Save(defaults);
+
+        LauncherSettings reloaded = service.Load();
+        Assert.True(reloaded.ScopeFix302);
+    }
+
+    [Fact]
     public void GameLauncher_SplitHostPort_HandlesDefaultAndCustomPorts()
     {
         Assert.Equal(("au-main.blr-au.com", 9000), GameLauncher.SplitHostPort("au-main.blr-au.com"));
