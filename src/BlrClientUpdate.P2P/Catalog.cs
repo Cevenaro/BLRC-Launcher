@@ -41,7 +41,14 @@ public static class Catalog
         new(20, "Deadlock_D", "Deadlock_dest", "Deadlock D"),
         new(21, "Piledriver_Dest", "Piledriver1_Dest", "Piledriver Destroyed"),
         new(22, "Dropzone", "Dropzone2", "Dropzone"),
-        new(23, "Slumlord", "Slumlord", "Slumlord")
+        new(23, "Slumlord", "Slumlord", "Slumlord"),
+        new(24, "Outpost", "Outpost", "Outpost"),
+        new(25, "Convoy", "Convoy", "Convoy"),
+        new(26, "Rig", "Rig", "Rig"),
+        new(27, "Crashsite", "Crashsite", "Crashsite"),
+        new(28, "DeathMetal", "DeathMetal", "DeathMetal"),
+        new(29, "Lockdown", "Lockdown", "Lockdown"),
+        new(30, "Terminus", "Terminus", "Terminus")
     ];
 
     public static IReadOnlyList<GameModeInfo> Modes { get; } =
