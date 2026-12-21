@@ -242,7 +242,7 @@ public sealed class LauncherTests : IDisposable
             serverName: "US / AU",
             userArgs: "-windowed",
             scopeFix302: true);
-        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix=0.8", withScope);
+        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix -scopefix=0.8", withScope);
 
         string userFlagOnce = GameLauncher.BuildLaunchArguments(
             hasProxyDll: true,
@@ -289,7 +289,7 @@ public sealed class LauncherTests : IDisposable
                 userArgs: "-windowed",
                 scopeFix302: true,
                 scopeFixScale: scale);
-            Assert.EndsWith(" " + expected, args);
+            Assert.EndsWith(" -scopefix " + expected, args);
         }
         finally
         {

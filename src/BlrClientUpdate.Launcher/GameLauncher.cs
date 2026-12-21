@@ -141,7 +141,8 @@ public static class GameLauncher
     /// Never injects <c>?user=</c> or <c>?password=</c> credentials onto the process command line.
     /// When <paramref name="hasProxyDll"/> is <see langword="true"/> and <paramref name="helperPipeName"/>
     /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>. With the proxy and
-    /// <paramref name="scopeFix302"/>, appends <c>-scopefix=&lt;scopeFixScale&gt;</c>.
+    /// <paramref name="scopeFix302"/>, appends <c>-scopefix</c> and <c>-scopefix=&lt;scopeFixScale&gt;</c>.
+    /// The bare flag keeps the fix on for a proxy that does not yet read the scale.
     /// </summary>
     public static string BuildLaunchArguments(
         bool hasProxyDll,
@@ -260,6 +261,7 @@ public static class GameLauncher
         if (scopeFix302 && !cleanedArgs.Contains("-scopefix", StringComparison.OrdinalIgnoreCase))
         {
             double scale = LauncherSettingsService.NormalizeScopeFixScale(scopeFixScale);
+            parts.Add("-scopefix");
             parts.Add("-scopefix=" + scale.ToString("0.0#", CultureInfo.InvariantCulture));
         }
 
