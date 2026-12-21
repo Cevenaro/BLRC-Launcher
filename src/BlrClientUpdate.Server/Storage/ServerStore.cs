@@ -529,7 +529,7 @@ public sealed class ServerStore
         {
             throw new ServerApiException(
                 StatusCodes.Status400BadRequest,
-                $"Invalid release version '{request.Version}'. Expected 'v140-build-v1.0.N' without leading zeros.",
+                $"Invalid release version '{request.Version}'. Expected 'v140-build-vMAJOR.MINOR.PATCH' without leading zeros.",
                 "invalid_version");
         }
 
@@ -1220,7 +1220,7 @@ public sealed class ServerStore
     {
         string? active = _state.ActiveVersion;
         return _state.Releases
-            .OrderByDescending(static r => ReleaseVersion.TryGetRevision(r.Version, out int rev) ? rev : -1)
+            .OrderByDescending(static r => ReleaseVersion.TryParse(r.Version, out ReleaseVersion? parsed) ? parsed : null)
             .Select(r => r.ToSummary(active))
             .ToArray();
     }

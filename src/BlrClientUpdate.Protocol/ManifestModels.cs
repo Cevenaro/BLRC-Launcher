@@ -374,7 +374,7 @@ public static class ManifestVerifier
         if (!ReleaseVersion.IsValid(manifest.Version))
         {
             throw new ManifestVerificationException(
-                $"Invalid release version '{manifest.Version}'. Expected 'v140-build-v1.0.N' without leading zeros.");
+                $"Invalid release version '{manifest.Version}'. Expected 'v140-build-vMAJOR.MINOR.PATCH' without leading zeros.");
         }
 
         if (manifest.Notes is null)

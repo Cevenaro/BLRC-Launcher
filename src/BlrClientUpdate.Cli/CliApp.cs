@@ -263,13 +263,13 @@ public static class CliApp
 
         string liveDir = cmd.GetRequiredOption(
             "--live",
-            "Usage: build-envelope --live <dir> --version <v140-build-v1.0.N> --out <envelope.json>");
+            "Usage: build-envelope --live <dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json>");
         string rawVersion = cmd.GetRequiredOption(
             "--version",
-            "Usage: build-envelope --live <dir> --version <v140-build-v1.0.N> --out <envelope.json>");
+            "Usage: build-envelope --live <dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json>");
         string outPath = cmd.GetRequiredOption(
             "--out",
-            "Usage: build-envelope --live <dir> --version <v140-build-v1.0.N> --out <envelope.json>");
+            "Usage: build-envelope --live <dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json>");
 
         ReleaseVersion parsedVersion = ReleaseVersion.Parse(rawVersion.Trim());
         string keyPath = OperatorConfigStore.ResolveKeyFilePath(cmd.GetOption("--key"), cmd.GetOption("--home"), env);
@@ -330,7 +330,7 @@ public static class CliApp
 
         string liveDir = cmd.GetRequiredOption(
             "--live",
-            "Usage: push --live <patches-live-dir> [--version <v140-build-v1.0.N>] [--notes \"...\"] [--server <url-or-name>]");
+            "Usage: push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes \"...\"] [--server <url-or-name>]");
 
         string? explicitVersion = cmd.GetOption("--version");
         if (!string.IsNullOrWhiteSpace(explicitVersion))
@@ -466,7 +466,7 @@ public static class CliApp
 
         if (string.IsNullOrWhiteSpace(rawVersion))
         {
-            throw new CliUsageException("Usage: activate <v140-build-v1.0.N> [--server <url-or-name>] [--token <token>]");
+            throw new CliUsageException("Usage: activate <v140-build-vMAJOR.MINOR.PATCH> [--server <url-or-name>] [--token <token>]");
         }
 
         ReleaseVersion parsedVersion = ReleaseVersion.Parse(rawVersion.Trim());
@@ -573,10 +573,10 @@ public static class CliApp
               blr-cu pubkey [--key <path>]
               blr-cu add-server <name> <admin-url> --token <token> [--default]
               blr-cu scan --live <patches-live-dir> [--blr-ini <path>] [--enforce-ini] [--no-auto-ini]
-              blr-cu build-envelope --live <patches-live-dir> --version <v140-build-v1.0.N> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
-              blr-cu push --live <patches-live-dir> [--version <v140-build-v1.0.N>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
+              blr-cu build-envelope --live <patches-live-dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
+              blr-cu push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
               blr-cu status [--server <url-or-name>] [--token <token>]
-              blr-cu activate <v140-build-v1.0.N> [--server <url-or-name>] [--token <token>]
+              blr-cu activate <v140-build-vMAJOR.MINOR.PATCH> [--server <url-or-name>] [--token <token>]
 
             Environment:
               BLR_CU_HOME      Operator config directory (default: ~/.blr-client-update)

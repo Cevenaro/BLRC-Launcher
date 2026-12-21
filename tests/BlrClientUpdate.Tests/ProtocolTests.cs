@@ -132,13 +132,24 @@ public sealed class ProtocolTests
         Assert.True(ReleaseVersion.Compare("v140-build-v1.0.2", "v140-build-v1.0.10") < 0);
         Assert.Equal(ReleaseVersion.Parse("v140-build-v1.0.3"), v2.Next());
 
+        ReleaseVersion v1038 = ReleaseVersion.Parse("v140-build-v1.0.38");
+        ReleaseVersion v111 = ReleaseVersion.Parse("v140-build-v1.1.1");
+        Assert.True(v1038 < v111);
+        Assert.True(ReleaseVersion.Compare("v140-build-v1.1.1", "v140-build-v1.0.38") > 0);
+        Assert.Equal(ReleaseVersion.Parse("v140-build-v1.1.2"), v111.Next());
+        Assert.Equal(1, v111.Major);
+        Assert.Equal(1, v111.Minor);
+        Assert.Equal(1, v111.Patch);
+
         string[] invalidVersions =
         [
             "",
             "v140-build-v1.0.01",
             "v140-build-v1.0.00",
             "v140-build-v1.0.-1",
-            "v140-build-v1.1.1",
+            "v140-build-v1.1.01",
+            "v140-build-v01.1.1",
+            "v140-build-v1.1",
             "v1.0.1",
             "v140-build-v1.0.1\n",
             "v140-build-v1.0.abc"

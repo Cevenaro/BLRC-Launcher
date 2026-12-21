@@ -7,45 +7,77 @@ using System.Text.RegularExpressions;
 namespace BlrClientUpdate.Protocol;
 
 /// <summary>
-/// Validates, parses, and orders client release identifiers of the form <c>v140-build-v1.0.N</c>,
-/// where <c>N</c> is <c>0</c> or a positive integer with no leading zeros.
+/// Validates, parses, and orders client release identifiers of the form
+/// <c>v140-build-vMAJOR.MINOR.PATCH</c>, where each component is <c>0</c> or a
+/// positive integer with no leading zeros. Existing <c>v140-build-v1.0.N</c>
+/// labels remain valid. Order is major, then minor, then patch, so
+/// <c>v140-build-v1.1.1</c> is newer than <c>v140-build-v1.0.38</c>.
 /// </summary>
 [JsonConverter(typeof(ReleaseVersionJsonConverter))]
 public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, IComparable, IEquatable<ReleaseVersion>
 {
-    /// <summary>Canonical prefix preceding the monotonic integer revision <c>N</c>.</summary>
-    public const string Prefix = "v140-build-v1.0.";
+    /// <summary>Canonical prefix preceding the dotted version.</summary>
+    public const string Prefix = "v140-build-v";
 
     /// <summary>Canonical regular expression specification for valid client release versions.</summary>
-    public const string Pattern = @"^v140-build-v1\.0\.(0|[1-9]\d*)$";
+    public const string Pattern = @"^v140-build-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$";
 
-    private ReleaseVersion(string value, int revision)
+    private ReleaseVersion(string value, int major, int minor, int patch)
     {
         Value = value;
-        Revision = revision;
+        Major = major;
+        Minor = minor;
+        Patch = patch;
     }
 
-    /// <summary>Full canonical version string (e.g. <c>v140-build-v1.0.1</c>).</summary>
+    /// <summary>Full canonical version string (e.g. <c>v140-build-v1.1.1</c>).</summary>
     public string Value { get; }
 
-    /// <summary>Monotonic non-negative integer revision <c>N</c>.</summary>
-    public int Revision { get; }
+    /// <summary>Major component.</summary>
+    public int Major { get; }
 
-    [GeneratedRegex(@"^v140-build-v1\.0\.(?<n>0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
+    /// <summary>Minor component.</summary>
+    public int Minor { get; }
+
+    /// <summary>Patch component.</summary>
+    public int Patch { get; }
+
+    /// <summary>
+    /// Patch component. Kept for callers that treated <c>v140-build-v1.0.N</c> as a single revision <c>N</c>.
+    /// Ordering uses <see cref="Major"/>, <see cref="Minor"/>, and <see cref="Patch"/> together.
+    /// </summary>
+    public int Revision => Patch;
+
+    [GeneratedRegex(@"^v140-build-v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex StrictVersionRegex();
 
     /// <summary>
-    /// Returns <see langword="true"/> when <paramref name="value"/> matches <c>v140-build-v1.0.N</c> with no leading zeros.
+    /// Returns <see langword="true"/> when <paramref name="value"/> matches <c>v140-build-vMAJOR.MINOR.PATCH</c> with no leading zeros.
     /// </summary>
     public static bool IsValid([NotNullWhen(true)] string? value)
-        => TryGetRevision(value, out _);
+        => TryParse(value, out _);
 
     /// <summary>
-    /// Attempts to extract the non-negative integer revision <c>N</c> from <paramref name="value"/>.
+    /// Attempts to extract the patch component from <paramref name="value"/>.
     /// </summary>
     public static bool TryGetRevision([NotNullWhen(true)] string? value, out int revision)
     {
         revision = 0;
+        if (!TryParse(value, out ReleaseVersion? parsed))
+        {
+            return false;
+        }
+
+        revision = parsed.Patch;
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to parse <paramref name="value"/> into a validated <see cref="ReleaseVersion"/>.
+    /// </summary>
+    public static bool TryParse([NotNullWhen(true)] string? value, [NotNullWhen(true)] out ReleaseVersion? result)
+    {
+        result = null;
         if (string.IsNullOrEmpty(value))
         {
             return false;
@@ -57,22 +89,15 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
             return false;
         }
 
-        return int.TryParse(match.Groups["n"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out revision);
-    }
-
-    /// <summary>
-    /// Attempts to parse <paramref name="value"/> into a validated <see cref="ReleaseVersion"/>.
-    /// </summary>
-    public static bool TryParse([NotNullWhen(true)] string? value, [NotNullWhen(true)] out ReleaseVersion? result)
-    {
-        if (TryGetRevision(value, out int revision))
+        if (!int.TryParse(match.Groups["major"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int major) ||
+            !int.TryParse(match.Groups["minor"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int minor) ||
+            !int.TryParse(match.Groups["patch"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int patch))
         {
-            result = new ReleaseVersion(value, revision);
-            return true;
+            return false;
         }
 
-        result = null;
-        return false;
+        result = new ReleaseVersion(value, major, minor, patch);
+        return true;
     }
 
     /// <summary>
@@ -86,11 +111,11 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
         }
 
         throw new FormatException(
-            $"Invalid client release version '{value}'. Expected 'v140-build-v1.0.N' where N is 0 or an integer without leading zeros.");
+            $"Invalid client release version '{value}'. Expected 'v140-build-vMAJOR.MINOR.PATCH' where each component is 0 or an integer without leading zeros.");
     }
 
     /// <summary>
-    /// Creates a <see cref="ReleaseVersion"/> for non-negative integer revision <paramref name="revision"/>.
+    /// Creates a <see cref="ReleaseVersion"/> for the historical <c>v140-build-v1.0.N</c> sequence.
     /// </summary>
     public static ReleaseVersion FromRevision(int revision)
     {
@@ -99,22 +124,62 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
             throw new ArgumentOutOfRangeException(nameof(revision), revision, "Release revision must be non-negative.");
         }
 
-        return new ReleaseVersion($"{Prefix}{revision.ToString(CultureInfo.InvariantCulture)}", revision);
+        return FromParts(1, 0, revision);
     }
 
     /// <summary>
-    /// Returns the next sequential version (<c>N + 1</c>).
+    /// Creates a <see cref="ReleaseVersion"/> from major, minor, and patch components.
     /// </summary>
-    public ReleaseVersion Next() => FromRevision(checked(Revision + 1));
+    public static ReleaseVersion FromParts(int major, int minor, int patch)
+    {
+        if (major < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(major), major, "Release major must be non-negative.");
+        }
+
+        if (minor < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minor), minor, "Release minor must be non-negative.");
+        }
+
+        if (patch < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(patch), patch, "Release patch must be non-negative.");
+        }
+
+        string value = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Prefix}{major}.{minor}.{patch}");
+        return new ReleaseVersion(value, major, minor, patch);
+    }
 
     /// <summary>
-    /// Parses and compares two version strings by numeric revision <c>N</c>.
+    /// Returns the next sequential version by incrementing the patch component.
+    /// </summary>
+    public ReleaseVersion Next() => FromParts(Major, Minor, checked(Patch + 1));
+
+    /// <summary>
+    /// Parses and compares two version strings by major, then minor, then patch.
     /// </summary>
     public static int Compare(string left, string right)
         => Parse(left).CompareTo(Parse(right));
 
     public int CompareTo(ReleaseVersion? other)
-        => other is null ? 1 : Revision.CompareTo(other.Revision);
+    {
+        if (other is null)
+        {
+            return 1;
+        }
+
+        int major = Major.CompareTo(other.Major);
+        if (major != 0)
+        {
+            return major;
+        }
+
+        int minor = Minor.CompareTo(other.Minor);
+        return minor != 0 ? minor : Patch.CompareTo(other.Patch);
+    }
 
     int IComparable.CompareTo(object? obj)
     {
@@ -132,13 +197,13 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
     }
 
     public bool Equals(ReleaseVersion? other)
-        => other is not null && Revision == other.Revision;
+        => other is not null && Major == other.Major && Minor == other.Minor && Patch == other.Patch;
 
     public override bool Equals(object? obj)
         => obj is ReleaseVersion other && Equals(other);
 
     public override int GetHashCode()
-        => Revision.GetHashCode();
+        => HashCode.Combine(Major, Minor, Patch);
 
     public override string ToString()
         => Value;

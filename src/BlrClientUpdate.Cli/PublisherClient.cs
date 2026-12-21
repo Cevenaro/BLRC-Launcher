@@ -470,7 +470,7 @@ public sealed class PublisherClient(HttpClient httpClient)
     }
 
     /// <summary>
-    /// Computes the next monotonic <see cref="ReleaseVersion"/> (<c>highestRevision.Next()</c>,
+    /// Computes the next monotonic <see cref="ReleaseVersion"/> (<c>highest.Next()</c>,
     /// or <c>v140-build-v1.0.1</c> when no releases exist yet).
     /// </summary>
     public static ReleaseVersion ComputeNextVersion(IEnumerable<ReleaseSummaryDto>? existingReleases)
