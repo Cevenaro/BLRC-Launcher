@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
     private bool _suppressServerSelectionChanged;
     private bool _suppressAutoStopChanged;
     private bool _suppressScopeFixChanged;
+    private bool _suppressScopeFixScaleChanged;
 
     private bool HasActiveHostedServer => _helperClient is { HasActiveHostedMatch: true };
 
@@ -172,6 +174,17 @@ public partial class MainWindow : Window
         finally
         {
             _suppressScopeFixChanged = false;
+        }
+
+        _suppressScopeFixScaleChanged = true;
+        try
+        {
+            ScopeFixScaleSlider.Value = LauncherSettingsService.NormalizeScopeFixScale(_settings.ScopeFixScale);
+            ScopeFixScaleText.Text = ScopeFixScaleSlider.Value.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _suppressScopeFixScaleChanged = false;
         }
 
         _suppressAutoStopChanged = true;
@@ -728,7 +741,8 @@ public partial class MainWindow : Window
                     server.Name,
                     cleanedArgs,
                     pipeName,
-                    _settings.ScopeFix302);
+                    _settings.ScopeFix302,
+                    _settings.ScopeFixScale);
 
                 string verifiedExePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
                 _loginPipe?.SetExpectedClient(pid, verifiedExePath);
@@ -1100,6 +1114,23 @@ public partial class MainWindow : Window
         }
 
         _settings.ScopeFix302 = ScopeFixCheckBox.IsChecked == true;
+        SaveCurrentUiFieldsToSettings();
+    }
+
+    private void OnScopeFixScaleChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        double scale = LauncherSettingsService.NormalizeScopeFixScale(e.NewValue);
+        if (ScopeFixScaleText is not null)
+        {
+            ScopeFixScaleText.Text = scale.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        if (_suppressScopeFixScaleChanged || _settings is null)
+        {
+            return;
+        }
+
+        _settings.ScopeFixScale = scale;
         SaveCurrentUiFieldsToSettings();
     }
 

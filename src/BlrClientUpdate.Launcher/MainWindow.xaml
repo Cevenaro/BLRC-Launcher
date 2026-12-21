@@ -334,18 +334,112 @@
                        FontSize="11"
                        Margin="2,3,0,0" />
 
-            <CheckBox x:Name="ScopeFixCheckBox"
-                      Grid.Row="2"
-                      Grid.Column="1"
-                      Content="Y-FOV scope fix (3.02)"
-                      Style="{StaticResource DarkCheckBox}"
-                      Margin="0,8,0,0"
-                      Checked="OnScopeFixChanged"
-                      Unchecked="OnScopeFixChanged" />
+            <Grid Grid.Row="2"
+                  Grid.Column="1"
+                  Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="40" />
+                </Grid.ColumnDefinitions>
+
+                <CheckBox x:Name="ScopeFixCheckBox"
+                          Grid.Column="0"
+                          Content="Y-FOV scope fix (3.02)"
+                          Style="{StaticResource DarkCheckBox}"
+                          Checked="OnScopeFixChanged"
+                          Unchecked="OnScopeFixChanged" />
+
+                <Grid Grid.Column="1"
+                      Margin="14,0,8,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Slider x:Name="ScopeFixScaleSlider"
+                            Grid.Row="0"
+                            Style="{StaticResource DarkSlider}"
+                            Minimum="0.3"
+                            Maximum="1.2"
+                            SmallChange="0.05"
+                            LargeChange="0.1"
+                            IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}"
+                            ToolTip="0.5 uses the 3.02 formula. 0.8 gives the scope size of 3.02."
+                            ValueChanged="OnScopeFixScaleChanged" />
+
+                    <!-- The star widths are the slider gaps 0.3-0.5, 0.5-0.8 and 0.8-1.2, inside half a thumb at each end. -->
+                    <Grid Grid.Row="1"
+                          Margin="6.5,0,6.5,0"
+                          IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.4" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="3*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="4*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="1"
+                                    Width="24"
+                                    Margin="-12,1,-12,0">
+                            <Border Width="1"
+                                    Height="4"
+                                    HorizontalAlignment="Center"
+                                    Background="{StaticResource TextMutedBrush}" />
+                            <TextBlock Text="0.5"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontFamily="Segoe UI"
+                                       FontSize="10" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3"
+                                    Width="24"
+                                    Margin="-12,1,-12,0">
+                            <Border Width="1"
+                                    Height="4"
+                                    HorizontalAlignment="Center"
+                                    Background="{StaticResource TextMutedBrush}" />
+                            <TextBlock Text="0.8"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontFamily="Segoe UI"
+                                       FontSize="10" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
+                <TextBlock x:Name="ScopeFixScaleText"
+                           Grid.Column="2"
+                           Text="0.80"
+                           Foreground="{StaticResource TextLabelBrush}"
+                           FontFamily="Consolas"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
 
             <TextBlock Grid.Row="3"
                        Grid.Column="1"
-                       Text="Keeps scopes the same size at every FOV and screen shape, as in 3.02. Off: stock 1.40 scopes, which get smaller at high FOV. Applies at the next launch."
+                       Text="Keeps scopes the same size at every FOV and screen shape, as in 3.02. The slider sets the size: 0.5 uses the 3.02 formula, 0.8 gives the scope size of 3.02, a higher value draws smaller scopes. Off: stock 1.40 scopes, which get smaller at high FOV. Applies at the next launch."
                        Foreground="{StaticResource TextHintBrush}"
                        FontFamily="Segoe UI"
                        FontSize="11"

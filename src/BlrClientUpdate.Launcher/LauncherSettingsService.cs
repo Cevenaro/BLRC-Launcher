@@ -56,6 +56,9 @@ public sealed class LauncherSettings
     [JsonPropertyName("scope_fix_302")]
     public bool ScopeFix302 { get; set; } = LauncherSettingsService.DefaultScopeFix302;
 
+    [JsonPropertyName("scope_fix_scale")]
+    public double ScopeFixScale { get; set; } = LauncherSettingsService.DefaultScopeFixScale;
+
     /// <summary>
     /// Returns the configured publisher public key override when non-empty, or the default pinned key.
     /// </summary>
@@ -94,6 +97,27 @@ public sealed class LauncherSettingsService
 
     /// <summary>Default for the Y-FOV scope fix option (<c>-scopefix</c>).</summary>
     public const bool DefaultScopeFix302 = false;
+
+    /// <summary>Default scale of the Y-FOV scope fix. 0.8 gives the scope size of 3.02.</summary>
+    public const double DefaultScopeFixScale = 0.8;
+
+    public const double MinScopeFixScale = 0.3;
+
+    public const double MaxScopeFixScale = 1.2;
+
+    /// <summary>
+    /// Returns the scale in the slider range, in steps of 0.05. Returns the default for a value that is not a number.
+    /// </summary>
+    public static double NormalizeScopeFixScale(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return DefaultScopeFixScale;
+        }
+
+        double clamped = Math.Clamp(value, MinScopeFixScale, MaxScopeFixScale);
+        return Math.Round(clamped * 20.0, MidpointRounding.AwayFromZero) / 20.0;
+    }
 
     /// <summary>Default selected game server entry name.</summary>
     public const string DefaultSelectedServerName = "US / AU";
@@ -264,6 +288,7 @@ public sealed class LauncherSettingsService
         settings.Account = clean.Account;
         settings.AutoStopHostedServerOnLeave = clean.AutoStopHostedServerOnLeave;
         settings.ScopeFix302 = clean.ScopeFix302;
+        settings.ScopeFixScale = clean.ScopeFixScale;
     }
 
     /// <summary>
@@ -351,7 +376,8 @@ public sealed class LauncherSettingsService
             Servers = validServers,
             Account = (source.Account ?? string.Empty).Trim(),
             AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave,
-            ScopeFix302 = source.ScopeFix302
+            ScopeFix302 = source.ScopeFix302,
+            ScopeFixScale = NormalizeScopeFixScale(source.ScopeFixScale)
         };
     }
 

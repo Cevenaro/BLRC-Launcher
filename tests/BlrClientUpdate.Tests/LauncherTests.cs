@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using BlrClientUpdate.Launcher;
@@ -241,7 +242,7 @@ public sealed class LauncherTests : IDisposable
             serverName: "US / AU",
             userArgs: "-windowed",
             scopeFix302: true);
-        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix", withScope);
+        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix=0.8", withScope);
 
         string userFlagOnce = GameLauncher.BuildLaunchArguments(
             hasProxyDll: true,
@@ -249,7 +250,7 @@ public sealed class LauncherTests : IDisposable
             serverName: "US / AU",
             userArgs: "-windowed -scopefix",
             scopeFix302: true);
-        Assert.Single(userFlagOnce.Split(' '), part => part.Equals("-scopefix", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(userFlagOnce.Split(' '), part => part.StartsWith("-scopefix", StringComparison.OrdinalIgnoreCase));
 
         string off = GameLauncher.BuildLaunchArguments(
             hasProxyDll: true,
@@ -266,6 +267,53 @@ public sealed class LauncherTests : IDisposable
             userArgs: "-windowed",
             scopeFix302: true);
         Assert.Equal("-windowed", noProxy);
+    }
+
+    [Theory]
+    [InlineData(0.5, "-scopefix=0.5")]
+    [InlineData(0.8, "-scopefix=0.8")]
+    [InlineData(0.83, "-scopefix=0.85")]
+    [InlineData(5.0, "-scopefix=1.2")]
+    [InlineData(0.0, "-scopefix=0.3")]
+    [InlineData(double.NaN, "-scopefix=0.8")]
+    public void BuildLaunchArguments_WritesScopeFixScaleInvariant(double scale, string expected)
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            string args = GameLauncher.BuildLaunchArguments(
+                hasProxyDll: true,
+                serverTarget: "au-main.blr-au.com",
+                serverName: "US / AU",
+                userArgs: "-windowed",
+                scopeFix302: true,
+                scopeFixScale: scale);
+            Assert.EndsWith(" " + expected, args);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void LauncherSettingsService_ScopeFixScale_DefaultsAndPersists()
+    {
+        string settingsPath = Path.Combine(_tempDir, "scope-scale-launcher.json");
+        var service = new LauncherSettingsService(settingsPath);
+
+        LauncherSettings defaults = service.Load();
+        Assert.Equal(0.8, LauncherSettingsService.DefaultScopeFixScale);
+        Assert.Equal(0.8, defaults.ScopeFixScale);
+
+        defaults.ScopeFixScale = 0.5;
+        service.Save(defaults);
+        Assert.Equal(0.5, service.Load().ScopeFixScale);
+
+        defaults.ScopeFixScale = 7.0;
+        service.Save(defaults);
+        Assert.Equal(1.2, service.Load().ScopeFixScale);
     }
 
     [Fact]
