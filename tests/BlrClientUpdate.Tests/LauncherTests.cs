@@ -242,7 +242,7 @@ public sealed class LauncherTests : IDisposable
             serverName: "US / AU",
             userArgs: "-windowed",
             scopeFix302: true);
-        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix -scopefix=0.8", withScope);
+        Assert.Equal("-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -scopefix -scopefix=0.5", withScope);
 
         string userFlagOnce = GameLauncher.BuildLaunchArguments(
             hasProxyDll: true,
@@ -275,7 +275,7 @@ public sealed class LauncherTests : IDisposable
     [InlineData(0.83, "-scopefix=0.85")]
     [InlineData(5.0, "-scopefix=1.2")]
     [InlineData(0.0, "-scopefix=0.3")]
-    [InlineData(double.NaN, "-scopefix=0.8")]
+    [InlineData(double.NaN, "-scopefix=0.5")]
     public void BuildLaunchArguments_WritesScopeFixScaleInvariant(double scale, string expected)
     {
         CultureInfo previous = CultureInfo.CurrentCulture;
@@ -304,12 +304,12 @@ public sealed class LauncherTests : IDisposable
         var service = new LauncherSettingsService(settingsPath);
 
         LauncherSettings defaults = service.Load();
-        Assert.Equal(0.8, LauncherSettingsService.DefaultScopeFixScale);
-        Assert.Equal(0.8, defaults.ScopeFixScale);
+        Assert.Equal(0.5, LauncherSettingsService.DefaultScopeFixScale);
+        Assert.Equal(0.5, defaults.ScopeFixScale);
 
-        defaults.ScopeFixScale = 0.5;
+        defaults.ScopeFixScale = 0.8;
         service.Save(defaults);
-        Assert.Equal(0.5, service.Load().ScopeFixScale);
+        Assert.Equal(0.8, service.Load().ScopeFixScale);
 
         defaults.ScopeFixScale = 7.0;
         service.Save(defaults);

@@ -365,7 +365,7 @@
                             SmallChange="0.05"
                             LargeChange="0.1"
                             IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}"
-                            ToolTip="0.5 uses the 3.02 formula. 0.8 gives the scope size of 3.02."
+                            ToolTip="0.5 gives the scope size of 3.02."
                             ValueChanged="OnScopeFixScaleChanged" />
 
                     <!-- The star widths are the slider gaps 0.3-0.5, 0.5-0.8 and 0.8-1.2, inside half a thumb at each end. -->
@@ -419,7 +419,7 @@
 
                 <TextBlock x:Name="ScopeFixScaleText"
                            Grid.Column="2"
-                           Text="0.80"
+                           Text="0.50"
                            Foreground="{StaticResource TextLabelBrush}"
                            FontFamily="Consolas"
                            FontSize="12"
@@ -439,7 +439,7 @@
 
             <TextBlock Grid.Row="3"
                        Grid.Column="1"
-                       Text="Keeps scopes the same size at every FOV and screen shape, as in 3.02. The slider sets the size: 0.5 uses the 3.02 formula, 0.8 gives the scope size of 3.02, a higher value draws smaller scopes. Off: stock 1.40 scopes, which get smaller at high FOV. Applies at the next launch."
+                       Text="Keeps scopes the same size at every FOV and screen shape, as in 3.02. The slider sets the size: 0.5 gives the scope size of 3.02, a higher value draws smaller scopes and a lower value draws bigger scopes. Off: stock 1.40 scopes, which get smaller at high FOV. Applies at the next launch."
                        Foreground="{StaticResource TextHintBrush}"
                        FontFamily="Segoe UI"
                        FontSize="11"

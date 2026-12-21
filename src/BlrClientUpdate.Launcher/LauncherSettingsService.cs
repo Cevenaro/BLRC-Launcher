@@ -98,8 +98,8 @@ public sealed class LauncherSettingsService
     /// <summary>Default for the Y-FOV scope fix option (<c>-scopefix</c>).</summary>
     public const bool DefaultScopeFix302 = false;
 
-    /// <summary>Default scale of the Y-FOV scope fix. 0.8 gives the scope size of 3.02.</summary>
-    public const double DefaultScopeFixScale = 0.8;
+    /// <summary>Default scale of the Y-FOV scope fix. 0.5 gives the scope size of 3.02.</summary>
+    public const double DefaultScopeFixScale = 0.5;
 
     public const double MinScopeFixScale = 0.3;
 
