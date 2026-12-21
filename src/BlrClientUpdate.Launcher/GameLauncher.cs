@@ -141,7 +141,7 @@ public static class GameLauncher
     /// Never injects <c>?user=</c> or <c>?password=</c> credentials onto the process command line.
     /// When <paramref name="hasProxyDll"/> is <see langword="true"/> and <paramref name="helperPipeName"/>
     /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>. With the proxy and
-    /// <paramref name="scopeFix302"/>, appends <c>-scopefix</c>.
+    /// <paramref name="scopeFix302"/>, appends <c>-scopefix=&lt;scopeFixScale&gt;</c>.
     /// </summary>
     public static string BuildLaunchArguments(
         bool hasProxyDll,
@@ -149,13 +149,14 @@ public static class GameLauncher
         string serverName,
         string? userArgs,
         string? helperPipeName = null,
-        bool scopeFix302 = false)
+        bool scopeFix302 = false,
+        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale)
     {
         (string cleanHost, int port) = SplitHostPort(serverTarget);
         string cleanedUserArgs = LauncherSettingsService.StripCredentialTokens(userArgs);
 
         return hasProxyDll
-            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName, scopeFix302)
+            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName, scopeFix302, scopeFixScale)
             : cleanedUserArgs;
     }
 
@@ -169,7 +170,8 @@ public static class GameLauncher
         string serverName,
         string? userArgs,
         string? helperPipeName = null,
-        bool scopeFix302 = false)
+        bool scopeFix302 = false,
+        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale)
     {
         string verifiedLiveRoot = StockExeVerifier.VerifyStockExe(liveRoot);
         string exePath = StockExeVerifier.GetExpectedExePath(verifiedLiveRoot);
@@ -183,7 +185,7 @@ public static class GameLauncher
         }
 
         bool hasProxy = HasProxyDll(verifiedLiveRoot);
-        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName, scopeFix302);
+        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName, scopeFix302, scopeFixScale);
 
         if (hasProxy)
         {
@@ -209,7 +211,8 @@ public static class GameLauncher
         int port,
         string serverName,
         string? helperPipeName,
-        bool scopeFix302)
+        bool scopeFix302,
+        double scopeFixScale)
     {
         var parts = new List<string>(7);
         if (cleanedArgs.Length > 0)
@@ -256,7 +259,8 @@ public static class GameLauncher
 
         if (scopeFix302 && !cleanedArgs.Contains("-scopefix", StringComparison.OrdinalIgnoreCase))
         {
-            parts.Add("-scopefix");
+            double scale = LauncherSettingsService.NormalizeScopeFixScale(scopeFixScale);
+            parts.Add("-scopefix=" + scale.ToString("0.0#", CultureInfo.InvariantCulture));
         }
 
         return string.Join(' ', parts);
