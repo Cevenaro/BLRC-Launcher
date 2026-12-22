@@ -94,6 +94,20 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 ---
 
+## Publishing a Launcher Release
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the tests, builds the launcher with `build-launcher.ps1`, and publishes a GitHub release with `BLRC-Launcher-<tag>.exe`, `SHA256SUMS.txt`, the install steps and the checksum.
+
+1. Set the new version in `BlrClientUpdate.Launcher.csproj`, `BlrConstants.cs`, `MainWindow.xaml`, `ProtocolTests.cs` and this README, then commit. The workflow stops when the tag does not match the csproj `<Version>` or `BlrConstants.ProgramVersion`.
+2. Write the highlights in the tag message, then push the tag:
+   ```bash
+   git tag -a v1.0.7 -F highlights.md
+   git push origin v1.0.7
+   ```
+   A tag without a message gets the list of merged pull requests as its highlights.
+
+---
+
 ## Running Tests
 
 ```bash

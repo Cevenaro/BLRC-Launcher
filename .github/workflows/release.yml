@@ -1,0 +1,107 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Check the tag matches the launcher version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          [xml]$proj = Get-Content -LiteralPath 'src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj'
+          $csproj = 'v' + ($proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+          $program = (Select-String -LiteralPath 'src\BlrClientUpdate.Protocol\BlrConstants.cs' -Pattern 'ProgramVersion = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($csproj -ne $tag -or $program -ne $tag) {
+            throw "Tag $tag does not match the csproj Version ($csproj) or BlrConstants.ProgramVersion ($program)."
+          }
+
+      - name: Run the tests
+        run: dotnet test BlrClientUpdate.sln -c Release
+
+      - name: Build the launcher
+        shell: pwsh
+        run: .\build-launcher.ps1
+
+      - name: Name the executable for the release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Move-Item -LiteralPath 'dist\BLRC Launcher.exe' -Destination "release\BLRC-Launcher-$env:GITHUB_REF_NAME.exe"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: blrc-launcher
+          path: release/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the build
+        uses: actions/download-artifact@v4
+        with:
+          name: blrc-launcher
+          path: release
+
+      # An annotated tag supplies the highlights. A lightweight tag gets the merged pull requests instead.
+      - name: Write the checksum and the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          exe="BLRC-Launcher-${TAG}.exe"
+          hash=$(sha256sum "release/$exe" | cut -d' ' -f1)
+          printf '%s  %s\n' "$hash" "$exe" > release/SHA256SUMS.txt
+
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.type + " " + .object.sha')
+          if [ "${ref%% *}" = tag ]; then
+            highlights=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${ref#* }" --jq .message \
+              | sed '/^-----BEGIN [A-Z ]*SIGNATURE-----$/,$d')
+          else
+            highlights=$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$TAG" --jq .body \
+              | sed -e '/^## What.s Changed/d' -e 's/^## /#### /')
+          fi
+
+          {
+            printf '## BLRC Launcher 1.40 %s\n\n' "$TAG"
+            printf '### Highlights\n%s\n\n' "$highlights"
+            printf '### Install\n'
+            printf '1. Download `%s` and run it from any folder.\n' "$exe"
+            printf '2. Click **Locate BLR.exe** to point at your stock v1.40 `%s`, click **Update**, and click **PLAY**.\n\n' 'Live\Binaries\Win32\BLR.exe'
+            printf '### SHA-256 Checksum\n```text\n%s  %s\n```\n' "$hash" "$exe"
+          } > notes.md
+          cat notes.md
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: BLRC Launcher ${{ github.ref_name }}
+          body_path: notes.md
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            release/BLRC-Launcher-${{ github.ref_name }}.exe
+            release/SHA256SUMS.txt
