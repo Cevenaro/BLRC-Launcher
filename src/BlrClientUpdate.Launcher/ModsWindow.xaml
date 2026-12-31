@@ -25,6 +25,8 @@
         <DockPanel Grid.Row="0" Margin="0,0,0,8">
             <Button x:Name="RemoveButton" DockPanel.Dock="Right" Content="Remove" MinWidth="90" VerticalAlignment="Bottom"
                     Style="{StaticResource DarkButton}" Click="OnRemoveClick" />
+            <Button x:Name="AddButton" DockPanel.Dock="Right" Content="Add custom map" MinWidth="130" Margin="0,0,8,0" VerticalAlignment="Bottom"
+                    Style="{StaticResource DarkButton}" Click="OnAddClick" />
             <StackPanel>
                 <TextBlock Text="Installed mods" Foreground="#F97316" FontFamily="Segoe UI" FontSize="16" FontWeight="Bold" />
                 <TextBlock Text="The game loads only the mods of the server that you join. All other mods stay off."

@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -26,12 +27,14 @@ public sealed record InstalledMod(string Id, ModDescriptor? Mod, ModState State,
 /// <summary>
 /// The map mods of one installation: the whitelist of the main server and the folder <c>Mods</c> beside the game
 /// (<c>Mods\&lt;id&gt;\mod.json</c> and <c>Mods\&lt;id&gt;\files</c>). Every file list must have a signature of the pinned key.
+/// Only a custom map has no signature: its id is the hash of its file list.
 /// </summary>
 public sealed class ModService
 {
     private const string DescriptorFile = "mod.json";
     private const string OfficialMapFolder = "Maps302";
     private const int MaxListBytes = 8 * 1024 * 1024;
+    private const long MaxCustomMapBytes = 2L * 1024 * 1024 * 1024;
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(8) })
     {
@@ -86,12 +89,16 @@ public sealed class ModService
         var rows = new List<InstalledMod>();
         foreach (string id in InstalledIds())
         {
-            ListedMod? listed = Listed.FirstOrDefault(m => m.Mod.Id == id);
-            ModDescriptor? mod = ReadInstalled(id) is { } signed ? TryVerify(signed) : null;
+            bool custom = ModRules.IsCustom(id);
+            ModDescriptor? mod = custom ? ReadCustom(id) : ReadInstalled(id) is { } signed ? TryVerify(signed) : null;
             string? problem = FindProblem(id) ?? (await FindChangedFileAsync(id, mod!, ct).ConfigureAwait(false) is { } file
-                ? $"{file} was changed. Download the mod again."
+                ? $"{file} was changed. {HowToRepair(id)}"
                 : null);
-            rows.Add(new InstalledMod(id, mod ?? listed?.Mod, problem is null ? ModState.Ready : ModState.Problem, problem ?? "Ready"));
+            InstalledMod? other = problem is null && custom ? rows.FirstOrDefault(r => r.Mod is not null && NamesOf(r.Mod).Overlaps(NamesOf(mod!))) : null;
+            string text = !custom ? "Ready"
+                : other is null ? "Unverified. Nobody checked this map. Only matches that players host can use it."
+                : $"Unverified. The create menu leaves this map out, because {other.Mod!.Name} has the same file names.";
+            rows.Add(new InstalledMod(id, mod ?? Find(id), problem is not null ? ModState.Problem : custom ? ModState.Unverified : ModState.Ready, problem ?? text));
         }
 
         foreach (string folder in HandCopiedFolders())
@@ -111,12 +118,8 @@ public sealed class ModService
     {
         try
         {
-            ModPackage package = await ModPackage.ReadAsync(folder, "custom", null, "0", "unknown", string.Empty, ct).ConfigureAwait(false);
-            HashSet<string> game = GameFiles();
-            ModFile? replaced = package.Mod.Files.FirstOrDefault(f => f.Path != ModRules.MapInfoFile && game.Contains(f.Path));
-            return replaced is null
-                ? new InstalledMod(string.Empty, package.Mod, ModState.Unverified, "Unverified. This map is not on the whitelist. The game does not load it.", folder)
-                : new InstalledMod(string.Empty, null, ModState.Refused, $"Refused. {replaced.Path} has the name of a game file.", folder);
+            ModPackage package = await ReadCustomMapAsync(folder, ct).ConfigureAwait(false);
+            return new InstalledMod(string.Empty, package.Mod, ModState.Unverified, "Copied by hand. The game does not load this map. Select Add custom map to install it.", folder);
         }
         catch (Exception ex) when (ex is ManifestVerificationException or IOException or UnauthorizedAccessException)
         {
@@ -124,33 +127,133 @@ public sealed class ModService
         }
     }
 
+    private async Task<ModPackage> ReadCustomMapAsync(string folder, CancellationToken ct)
+    {
+        ModPackage package = await ModPackage.ReadAsync(folder, null, null, "0", "unknown", string.Empty, ct).ConfigureAwait(false);
+        HashSet<string> game = GameFiles();
+        return package.Mod.Files.FirstOrDefault(f => f.Path != ModRules.MapInfoFile && game.Contains(f.Path)) is { } replaced
+            ? throw new ManifestVerificationException($"{replaced.Path} has the name of a game file.")
+            : package;
+    }
+
+    /// <summary>
+    /// Installs a map that is not on the whitelist, from its <c>FoxMapInfo.ini</c> or from a .zip file with one map.
+    /// Returns null when <paramref name="confirm"/> refuses the map.
+    /// </summary>
+    public async Task<ModDescriptor?> AddCustomMapAsync(string path, Func<ModDescriptor, bool> confirm, CancellationToken ct = default)
+    {
+        string staging = Path.Combine(_root, ".download", ".custom");
+        DeleteFolder(staging);
+        try
+        {
+            string unpacked = Path.Combine(staging, "zip");
+            bool zip = path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+            if (zip)
+            {
+                await UnpackMapAsync(path, unpacked, ct).ConfigureAwait(false);
+            }
+
+            ModPackage package = await ReadCustomMapAsync(zip ? unpacked : Path.GetDirectoryName(path)!, ct).ConfigureAwait(false);
+            if (Listed.FirstOrDefault(m => m.Approved && ModRules.CustomId(m.Mod.Files) == package.Mod.Id) is { } approved)
+            {
+                throw new InvalidDataException($"This map is on the whitelist. Download {approved.Mod.Name} under Get mods.");
+            }
+
+            if (!confirm(package.Mod))
+            {
+                return null;
+            }
+
+            string files = Path.Combine(staging, "files");
+            Directory.CreateDirectory(files);
+            foreach (ModPackageFile file in package.Files)
+            {
+                string target = Path.Combine(files, file.File.Path);
+                await using (Stream source = file.Open())
+                await using (FileStream output = File.Create(target))
+                {
+                    await source.CopyToAsync(output, ct).ConfigureAwait(false);
+                }
+
+                if (!await MatchesAsync(target, file.File, ct).ConfigureAwait(false))
+                {
+                    throw new InvalidDataException($"{file.File.Path} was changed during the installation. Try again.");
+                }
+            }
+
+            DeleteFolder(unpacked);
+            await File.WriteAllTextAsync(Path.Combine(staging, DescriptorFile), JsonSerializer.Serialize(package.Mod, ProtocolJson.IndentedOptions), ct).ConfigureAwait(false);
+            Remove(package.Mod.Id);
+            Directory.Move(staging, Path.Combine(_root, package.Mod.Id));
+            return package.Mod;
+        }
+        finally
+        {
+            DeleteFolder(staging);
+        }
+    }
+
+    /// <summary>Unpacks only the map files that are in the folder of <c>FoxMapInfo.ini</c>.</summary>
+    private static async Task UnpackMapAsync(string path, string folder, CancellationToken ct)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        ZipArchiveEntry[] lists = [.. zip.Entries.Where(static e => e.Name.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase))];
+        if (lists.Length != 1)
+        {
+            throw new InvalidDataException(lists.Length == 0
+                ? $"This .zip file has no {ModRules.MapInfoFile}. Select the file of a baked map."
+                : $"This .zip file has more than one map. Unpack the file, then select the {ModRules.MapInfoFile} of one map.");
+        }
+
+        string parent = lists[0].FullName[..^lists[0].Name.Length];
+        Directory.CreateDirectory(folder);
+        byte[] buffer = new byte[1 << 20];
+        long left = MaxCustomMapBytes;
+        foreach (ZipArchiveEntry entry in zip.Entries.Where(e => e.FullName == parent + e.Name && Path.GetExtension(e.Name).ToLowerInvariant() is ".upk" or ".tfc" or ".ini"))
+        {
+            if (!ModRules.IsMapFile(entry.Name))
+            {
+                throw new InvalidDataException($"The file name '{entry.Name}' is not allowed.");
+            }
+
+            await using Stream source = entry.Open();
+            await using var output = new FileStream(Path.Combine(folder, entry.Name), FileMode.CreateNew);
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                if ((left -= read) < 0)
+                {
+                    throw new InvalidDataException("The map is larger than 2 GB.");
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>What stops the player from using these mods, one sentence for each mod. The game itself checks the content of the files.</summary>
     public async Task<IReadOnlyList<string>> FindProblemsAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
     {
-        if (!await HasListAsync(ct).ConfigureAwait(false))
+        if (!ids.All(ModRules.IsCustom) && !await HasListAsync(ct).ConfigureAwait(false))
         {
             return ["The mod list of the server is not available. Try again."];
         }
 
-        return [.. ids.Select(id => FindProblem(id) is { } problem ? $"{Listed.FirstOrDefault(m => m.Mod.Id == id)?.Mod.Name ?? id}: {problem}" : null)
+        return [.. ids.Select(id => FindProblem(id) is { } problem ? $"{Find(id)?.Name ?? id}: {problem}" : null)
             .OfType<string>()];
     }
 
     /// <summary>The mods that the player can host. The game can load only one of two mods with the same map or file name.</summary>
     public async Task<IReadOnlyList<ModDescriptor>> ListForMenuAsync(CancellationToken ct = default)
     {
-        if (!await HasListAsync(ct).ConfigureAwait(false))
-        {
-            return [];
-        }
-
+        await HasListAsync(ct).ConfigureAwait(false);
         var mods = new List<ModDescriptor>();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string id in InstalledIds().Where(id => FindProblem(id) is null))
         {
-            ModDescriptor mod = Listed.First(m => m.Mod.Id == id).Mod;
-            string[] names = [.. mod.Maps.SelectMany(static m => (string[])[m.Map, m.Entry]).Concat(mod.Files.Select(static f => f.Path)).Except([ModRules.MapInfoFile], StringComparer.OrdinalIgnoreCase)];
-            if (!names.Any(used.Contains) &&
+            ModDescriptor mod = Find(id)!;
+            HashSet<string> names = NamesOf(mod);
+            if (!names.Overlaps(used) &&
                 await MatchesAsync(Path.Combine(FilesFolder(id), ModRules.MapInfoFile), MapInfoOf(mod), ct).ConfigureAwait(false))
             {
                 used.UnionWith(names);
@@ -176,14 +279,14 @@ public sealed class ModService
         var files = new List<Stream>();
         try
         {
-            ModDescriptor[] mods = [.. ids.Select(id => Listed.First(m => m.Mod.Id == id).Mod)];
+            ModDescriptor[] mods = [.. ids.Select(id => Find(id)!)];
             foreach ((ModDescriptor mod, ModFile file) in mods.SelectMany(static m => m.Files.Select(f => (m, f))))
             {
                 var stream = new FileStream(Path.Combine(FilesFolder(mod.Id), file.Path), FileMode.Open, FileAccess.Read, FileShare.Read);
                 files.Add(stream);
                 if (stream.Length != file.Size || Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)) != file.Sha256)
                 {
-                    throw new InvalidDataException($"{mod.Name}: {file.Path} was changed. Download the mod again.");
+                    throw new InvalidDataException($"{mod.Name}: {file.Path} was changed. {HowToRepair(mod.Id)}");
                 }
             }
 
@@ -299,7 +402,8 @@ public sealed class ModService
 
     private IEnumerable<string> InstalledIds()
         => Directory.Exists(_root)
-            ? Directory.EnumerateDirectories(_root).Select(static d => Path.GetFileName(d)!).Where(ModRules.IsValidId).Order(StringComparer.Ordinal)
+            ? Directory.EnumerateDirectories(_root).Select(static d => Path.GetFileName(d)!).Where(ModRules.IsValidId)
+                .OrderBy(ModRules.IsCustom).ThenBy(static id => id, StringComparer.Ordinal)
             : [];
 
     private IEnumerable<string> HandCopiedFolders()
@@ -310,8 +414,8 @@ public sealed class ModService
             : [];
 
     private HashSet<string> GameFiles()
-        => new[] { _gamePackages }.Concat(Directory.EnumerateDirectories(_mapFolders).Except(HandCopiedFolders()))
-            .Where(Directory.Exists)
+        => new[] { _gamePackages }.Where(Directory.Exists)
+            .Concat(Directory.Exists(_mapFolders) ? Directory.EnumerateDirectories(_mapFolders).Except(HandCopiedFolders()) : [])
             .SelectMany(static d => Directory.EnumerateFiles(d).Select(static f => Path.GetFileName(f)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -330,10 +434,26 @@ public sealed class ModService
 
     private static ModFile MapInfoOf(ModDescriptor mod) => mod.Files.First(static f => f.Path.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Everything that only one loaded mod can have.</summary>
+    private static HashSet<string> NamesOf(ModDescriptor mod)
+        => mod.Maps.SelectMany(static m => (string[])[m.Map, m.Entry]).Concat(mod.Files.Select(static f => f.Path))
+            .Where(static n => !n.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static string HowToRepair(string id) => ModRules.IsCustom(id) ? "Add the map again." : "Download the mod again.";
+
     private string FilesFolder(string id) => Path.Combine(_root, id, "files");
+
+    private ModDescriptor? Find(string id) => ModRules.IsCustom(id) ? ReadCustom(id) : Listed.FirstOrDefault(m => m.Mod.Id == id)?.Mod;
 
     private string? FindProblem(string id)
     {
+        if (ModRules.IsCustom(id))
+        {
+            return ReadCustom(id) is not { } custom
+                ? "This version of the map is not installed. Get the map from the player who made it, then add it in Mods."
+                : FindMissingFile(custom) ?? (ModPackage.FindProblem(FilesFolder(id), custom) is { } refused ? $"Refused. {refused}" : null);
+        }
+
         ListedMod? listed = Listed.FirstOrDefault(m => m.Mod.Id == id);
         if (listed is not { Approved: true })
         {
@@ -355,8 +475,13 @@ public sealed class ModService
             return $"Version {mod.Version} is installed, the server uses {listed.Mod.Version}. Download the mod again.";
         }
 
-        ModFile? wrong = mod.Files.FirstOrDefault(f => new FileInfo(Path.Combine(FilesFolder(id), f.Path)) is not { Exists: true } info || info.Length != f.Size);
-        return wrong is null ? null : $"{wrong.Path} is missing or was changed. Download the mod again.";
+        return FindMissingFile(mod);
+    }
+
+    private string? FindMissingFile(ModDescriptor mod)
+    {
+        ModFile? wrong = mod.Files.FirstOrDefault(f => new FileInfo(Path.Combine(FilesFolder(mod.Id), f.Path)) is not { Exists: true } info || info.Length != f.Size);
+        return wrong is null ? null : $"{wrong.Path} is missing or was changed. {HowToRepair(mod.Id)}";
     }
 
     private async Task<string?> FindChangedFileAsync(string id, ModDescriptor mod, CancellationToken ct)
@@ -379,6 +504,19 @@ public sealed class ModService
             return JsonSerializer.Deserialize<SignedMod>(File.ReadAllText(Path.Combine(_root, id, DescriptorFile)), ProtocolJson.Options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private ModDescriptor? ReadCustom(string id)
+    {
+        try
+        {
+            ModDescriptor mod = ModRules.Parse(File.ReadAllText(Path.Combine(_root, id, DescriptorFile)));
+            return mod.Id == id ? mod : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ManifestVerificationException)
         {
             return null;
         }

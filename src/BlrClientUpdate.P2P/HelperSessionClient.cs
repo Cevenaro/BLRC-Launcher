@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.P2P;
 
@@ -31,14 +32,20 @@ public sealed record HelperStatusSnapshot(
     int HostedMaxPlayers,
     string Message);
 
+/// <summary>A mod in the create menu of the game. The main server knows only approved mods, so a custom map has its descriptor.</summary>
+public sealed record MenuMod(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("version")] string Version,
+    [property: JsonPropertyName("custom"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Custom = null)
+{
+    public static MenuMod Of(ModDescriptor mod)
+        => new(mod.Id, mod.Version, ModRules.IsCustom(mod.Id) ? JsonSerializer.Serialize(mod, ProtocolJson.CanonicalManifestOptions) : null);
+}
+
 /// <summary>
 /// Abstraction over a running headless server instance so <see cref="HelperSessionClient"/> can be
 /// unit-tested without launching a real <c>BLR.exe</c>.
 /// </summary>
-public sealed record MenuMod(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("version")] string Version);
-
 public interface IHostedMatch : IAsyncDisposable
 {
     int Port { get; }

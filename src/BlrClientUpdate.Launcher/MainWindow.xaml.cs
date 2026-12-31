@@ -726,7 +726,7 @@ public partial class MainWindow : Window
         pipe.ListMenuMods = () =>
         {
             IReadOnlyList<ModDescriptor> menu = mods.ListForMenuAsync().GetAwaiter().GetResult();
-            helper.SetMenuModsAsync([.. menu.Select(static m => new MenuMod(m.Id, m.Version))]).GetAwaiter().GetResult();
+            helper.SetMenuModsAsync([.. menu.Select(MenuMod.Of)]).GetAwaiter().GetResult();
             return ModService.MenuLines(menu);
         };
         pipe.Start();
