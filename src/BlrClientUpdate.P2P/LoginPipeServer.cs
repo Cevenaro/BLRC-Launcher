@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.P2P;
 
@@ -20,13 +21,15 @@ public enum PipeMessageKind
 {
     Invalid = 0,
     HelperToken = 1,
-    Logout = 2
+    Logout = 2,
+    Mods = 3
 }
 
 public readonly record struct PipeParseResult(
     PipeMessageKind Kind,
     HelperTokenMessage? TokenMessage,
-    string ErrorReason);
+    string ErrorReason,
+    IReadOnlyList<string>? ModIds = null);
 
 /// <summary>
 /// Hardened per-launch Win32 named-pipe server (<c>\\.\pipe\blr-p2p-&lt;32hex&gt;</c>) created via
@@ -43,7 +46,9 @@ public sealed class LoginPipeServer : IAsyncDisposable
     public const int ReadTimeoutMs = 2000;
 
     private const int InBufferBytes = 4096;
-    private const int OutBufferBytes = 512;
+    private const int OutBufferBytes = 4096;
+    private const int MaxModReplyChars = 1200;
+    private const int MaxServerMods = 16;
     private const int WriteTimeoutMs = 1000;
 
     private static readonly byte[] OkReplyBytes = "{\"ok\":true}\n"u8.ToArray();
@@ -86,6 +91,12 @@ public sealed class LoginPipeServer : IAsyncDisposable
     public event Action? LogoutReceived;
 
     public event Action<string>? ConnectionRejected;
+
+    /// <summary>
+    /// The game asks before it loads the mods of a server. Returns one sentence for each problem. The game sends an empty
+    /// list before the login token to say that it can load mods.
+    /// </summary>
+    public Func<IReadOnlyList<string>, IReadOnlyList<string>>? CheckMods { get; set; }
 
     /// <summary>
     /// Generates a cryptographically random 128-bit pipe name (<c>blr-p2p-&lt;32hex&gt;</c>).
@@ -377,6 +388,10 @@ public sealed class LoginPipeServer : IAsyncDisposable
 
                 WriteReplyAndFlush(pipeHandle, ovPtr, ioEvent, stopEvent, OkReplyBytes);
             }
+            else if (parsed.Kind == PipeMessageKind.Mods && parsed.ModIds is not null)
+            {
+                WriteReplyAndFlush(pipeHandle, ovPtr, ioEvent, stopEvent, BuildModReply(parsed.ModIds));
+            }
             else
             {
                 NotifyRejected(parsed.ErrorReason);
@@ -387,6 +402,22 @@ public sealed class LoginPipeServer : IAsyncDisposable
         {
             CryptographicOperations.ZeroMemory(readBuf);
         }
+    }
+
+    private byte[] BuildModReply(IReadOnlyList<string> ids)
+    {
+        IReadOnlyList<string> problems;
+        try
+        {
+            problems = CheckMods is null ? ["This launcher cannot check mods."] : CheckMods(ids);
+        }
+        catch (Exception)
+        {
+            problems = ["The launcher cannot check the mods. Open the Mods screen of the launcher."];
+        }
+
+        string text = problems.Count == 0 ? "OK\n" : "NO\n" + string.Join('\n', problems);
+        return Encoding.UTF8.GetBytes(text.Length <= MaxModReplyChars ? text : text[..MaxModReplyChars]);
     }
 
     private bool VerifyConnectedClient(IntPtr pipeHandle, out string rejectReason)
@@ -681,6 +712,20 @@ public sealed class LoginPipeServer : IAsyncDisposable
                 }
 
                 return new PipeParseResult(PipeMessageKind.Logout, null, string.Empty);
+            }
+
+            if (string.Equals(msgType, "mods", StringComparison.Ordinal))
+            {
+                if (seenKeys.Count != 2 || !doc.RootElement.TryGetProperty("ids", out JsonElement idsEl) ||
+                    idsEl.ValueKind != JsonValueKind.Array || idsEl.GetArrayLength() > MaxServerMods)
+                {
+                    return new PipeParseResult(PipeMessageKind.Invalid, null, "invalid_mods");
+                }
+
+                string[] ids = [.. idsEl.EnumerateArray().Select(static e => e.ValueKind == JsonValueKind.String ? e.GetString()! : string.Empty)];
+                return ids.All(ModRules.IsValidId)
+                    ? new PipeParseResult(PipeMessageKind.Mods, null, string.Empty, ids)
+                    : new PipeParseResult(PipeMessageKind.Invalid, null, "invalid_mod_id");
             }
 
             if (!string.Equals(msgType, "helper_token", StringComparison.Ordinal))

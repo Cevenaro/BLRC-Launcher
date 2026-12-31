@@ -247,6 +247,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <TextBlock Grid.Column="0"
@@ -295,6 +296,14 @@
                     Style="{StaticResource DarkButton}"
                     MinWidth="96"
                     Click="OnServersClick" />
+
+            <Button x:Name="ModsButton"
+                    Grid.Column="4"
+                    Content="Mods..."
+                    Style="{StaticResource DarkButton}"
+                    MinWidth="80"
+                    Margin="8,0,0,0"
+                    Click="OnModsClick" />
         </Grid>
 
         <!-- 6. Launch Options -->
