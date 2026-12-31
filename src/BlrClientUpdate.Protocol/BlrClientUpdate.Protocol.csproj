@@ -13,4 +13,8 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="MapPackageRules.txt" LogicalName="MapPackageRules.txt" />
+  </ItemGroup>
+
 </Project>
