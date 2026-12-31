@@ -228,6 +228,37 @@ public sealed class ModTests : IDisposable
     }
 
     [Fact]
+    public async Task A_hosted_match_uses_only_unchanged_mods_without_conflict()
+    {
+        SignedMod first = (await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!;
+        SignedMod twin = (await PushAsync(Bake("Crossroads", "bake2", "other"), "crossroads-two")).Signed!;
+        SignedMod other = (await PushAsync(Bake("Harbor", "bake"), "harbor")).Signed!;
+        ModService service = Service();
+        List((first, "approved"), (twin, "approved"), (other, "approved"));
+        await service.RefreshAsync();
+        foreach (string id in (string[])["crossroads", "crossroads-two", "harbor"])
+        {
+            await service.InstallAsync(id);
+        }
+
+        IReadOnlyList<ModDescriptor> menu = await service.ListForMenuAsync();
+        Assert.Equal(["crossroads", "harbor"], menu.Select(static m => m.Id));
+        Assert.Matches("^N\\|crossroads\\|Crossroads\nF\\|crossroads\\|FoxMapInfo.ini\\|[0-9]+\\|[0-9a-f]{64}\nN\\|harbor", ModService.MenuLines(menu));
+
+        using (HostedMods open = await service.OpenAsync(["harbor", "crossroads"], default))
+        {
+            Assert.Equal([(31, "Harbor"), (32, "Crossroads")], open.Maps.Select(static m => (m.Index, m.Package)));
+            Assert.ThrowsAny<IOException>(() => File.WriteAllText(Installed("Crossroads.upk"), "changed"));
+        }
+
+        File.AppendAllText(Installed("Crossroads.upk"), "changed");
+        Assert.Contains("Crossroads.upk", (await Assert.ThrowsAsync<InvalidDataException>(() => service.OpenAsync(["harbor", "crossroads"], default))).Message);
+        File.AppendAllText(Installed("FoxMapInfo.ini"), "changed");
+        List((first, "approved"), (other, "blocked"));
+        Assert.Empty(await service.ListForMenuAsync());
+    }
+
+    [Fact]
     public async Task Known_maps_that_were_copied_by_hand_move_to_the_mods()
     {
         List(((await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!, "approved"));
@@ -270,6 +301,12 @@ public sealed class ModTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "game", "FoxGame", "CookedPCConsole", "MyMap.upk"), "game");
         Assert.Contains("name of a game file", (await service.InspectAsync()).Single().Text);
     }
+
+    [Theory]
+    [InlineData("""{"type":"menu_mods"}""", PipeMessageKind.MenuMods)]
+    [InlineData("""{"type":"menu_mods","ids":[]}""", PipeMessageKind.Invalid)]
+    public void The_question_for_the_create_menu_has_no_fields(string message, PipeMessageKind kind)
+        => Assert.Equal(kind, LoginPipeServer.TryParseMessage(Encoding.UTF8.GetBytes(message)).Kind);
 
     [Theory]
     [InlineData("""{"type":"mods","ids":["a-1","b"]}""", true)]

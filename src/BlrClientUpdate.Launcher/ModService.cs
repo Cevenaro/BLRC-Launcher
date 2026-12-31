@@ -127,20 +127,73 @@ public sealed class ModService
     /// <summary>What stops the player from using these mods, one sentence for each mod. The game itself checks the content of the files.</summary>
     public async Task<IReadOnlyList<string>> FindProblemsAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
     {
-        try
+        if (!await HasListAsync(ct).ConfigureAwait(false))
         {
-            await RefreshAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
-        {
-            if (Listed.Count == 0)
-            {
-                return ["The mod list of the server is not available. Try again."];
-            }
+            return ["The mod list of the server is not available. Try again."];
         }
 
         return [.. ids.Select(id => FindProblem(id) is { } problem ? $"{Listed.FirstOrDefault(m => m.Mod.Id == id)?.Mod.Name ?? id}: {problem}" : null)
             .OfType<string>()];
+    }
+
+    /// <summary>The mods that the player can host. The game can load only one of two mods with the same map or file name.</summary>
+    public async Task<IReadOnlyList<ModDescriptor>> ListForMenuAsync(CancellationToken ct = default)
+    {
+        if (!await HasListAsync(ct).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var mods = new List<ModDescriptor>();
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string id in InstalledIds().Where(id => FindProblem(id) is null))
+        {
+            ModDescriptor mod = Listed.First(m => m.Mod.Id == id).Mod;
+            string[] names = [.. mod.Maps.SelectMany(static m => (string[])[m.Map, m.Entry]).Concat(mod.Files.Select(static f => f.Path)).Except([ModRules.MapInfoFile], StringComparer.OrdinalIgnoreCase)];
+            if (!names.Any(used.Contains) &&
+                await MatchesAsync(Path.Combine(FilesFolder(id), ModRules.MapInfoFile), MapInfoOf(mod), ct).ConfigureAwait(false))
+            {
+                used.UnionWith(names);
+                mods.Add(mod);
+            }
+        }
+
+        return mods;
+    }
+
+    /// <summary>The lines that the game reads, as in the server list of the main server. The create menu needs only the map list of a mod.</summary>
+    public static string MenuLines(IEnumerable<ModDescriptor> mods)
+        => string.Concat(mods.Select(static m => $"N|{m.Id}|{m.Name.Replace('|', ' ')}\nF|{m.Id}|{MapInfoOf(m).Path}|{MapInfoOf(m).Size}|{MapInfoOf(m).Sha256}\n"));
+
+    /// <summary>Checks every file of these mods and keeps the files open for a hosted match. Throws <see cref="InvalidDataException"/>.</summary>
+    public async Task<HostedMods> OpenAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    {
+        if (await FindProblemsAsync(ids, ct).ConfigureAwait(false) is { Count: > 0 } problems)
+        {
+            throw new InvalidDataException(string.Join(' ', problems));
+        }
+
+        var files = new List<Stream>();
+        try
+        {
+            ModDescriptor[] mods = [.. ids.Select(id => Listed.First(m => m.Mod.Id == id).Mod)];
+            foreach ((ModDescriptor mod, ModFile file) in mods.SelectMany(static m => m.Files.Select(f => (m, f))))
+            {
+                var stream = new FileStream(Path.Combine(FilesFolder(mod.Id), file.Path), FileMode.Open, FileAccess.Read, FileShare.Read);
+                files.Add(stream);
+                if (stream.Length != file.Size || Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)) != file.Sha256)
+                {
+                    throw new InvalidDataException($"{mod.Name}: {file.Path} was changed. Download the mod again.");
+                }
+            }
+
+            return new HostedMods([.. mods.Select(m => new HostedMod(m, FilesFolder(m.Id)))], files);
+        }
+        catch
+        {
+            files.ForEach(static f => f.Dispose());
+            throw;
+        }
     }
 
     /// <summary>Downloads a mod, or replaces the installed one. Files that are here already are not downloaded again.</summary>
@@ -209,7 +262,7 @@ public sealed class ModService
         {
             foreach (ListedMod listed in Listed.Where(m => m.Approved && !Directory.Exists(Path.Combine(_root, m.Mod.Id))))
             {
-                ModFile mapInfo = listed.Mod.Files.First(static f => f.Path.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase));
+                ModFile mapInfo = MapInfoOf(listed.Mod);
                 ModFile[] packages = [.. listed.Mod.Files.Where(f => f != mapInfo)];
                 if (!packages.All(f => new FileInfo(Path.Combine(folder, f.Path)) is { Exists: true } info && info.Length == f.Size))
                 {
@@ -261,6 +314,21 @@ public sealed class ModService
             .Where(Directory.Exists)
             .SelectMany(static d => Directory.EnumerateFiles(d).Select(static f => Path.GetFileName(f)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private async Task<bool> HasListAsync(CancellationToken ct)
+    {
+        try
+        {
+            await RefreshAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
+        {
+            return Listed.Count > 0;
+        }
+    }
+
+    private static ModFile MapInfoOf(ModDescriptor mod) => mod.Files.First(static f => f.Path.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase));
 
     private string FilesFolder(string id) => Path.Combine(_root, id, "files");
 
