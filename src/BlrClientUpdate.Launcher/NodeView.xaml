@@ -1,0 +1,320 @@
+<UserControl x:Class="BlrClientUpdate.Launcher.NodeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <!-- The picture behind the top of the page, which fades into the page colour on the left. -->
+        <Style x:Key="Banner" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Border Background="#0D1418" BorderBrush="{StaticResource BorderPanelBrush}" BorderThickness="0,0,0,1" ClipToBounds="True">
+                            <Grid>
+                                <Border Width="880" HorizontalAlignment="Right">
+                                    <Border.Background>
+                                        <ImageBrush ImageSource="Assets/heavymetal.png" Stretch="UniformToFill" AlignmentX="Right" />
+                                    </Border.Background>
+                                </Border>
+                                <Border>
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#FF0D1418" Offset="0.32" />
+                                            <GradientStop Color="#500D1418" Offset="0.9" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <ContentPresenter Margin="24,20" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Rule" TargetType="Border">
+            <Setter Property="BorderBrush" Value="#2A3F4A" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,10" />
+        </Style>
+        <Style x:Key="ListTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="StepBox" TargetType="Border">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style x:Key="StepText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource HeadingFont}" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="15.5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Not installed -->
+        <DockPanel x:Name="IntroPage">
+            <ContentControl DockPanel.Dock="Top" Style="{StaticResource Banner}" Height="168">
+                <StackPanel Width="600" HorizontalAlignment="Left">
+                    <TextBlock Text="BLRC Community Node" Style="{StaticResource Heading}" FontSize="33" />
+                    <TextBlock Text="Host dedicated game servers from this PC. They show up in the in-game server browser with [COMMUNITY] in front of their name."
+                               Style="{StaticResource BodyText}"
+                               Foreground="#E3EDF1"
+                               FontSize="15"
+                               Margin="0,6,0,0" />
+                </StackPanel>
+            </ContentControl>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid Margin="24,20,24,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="36" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock x:Name="NeedsHeading" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
+                        <ItemsControl x:Name="NeedsList" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Rule}">
+                                        <DockPanel>
+                                            <Ellipse Style="{StaticResource StatusDot}" Fill="{Binding Brush}" VerticalAlignment="Top" Margin="0,6,12,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource ListTitle}" />
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource HintText}" FontSize="13" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Runs as a Windows service" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource Rule}">
+                            <StackPanel>
+                                <TextBlock Text="It starts with Windows and keeps running when you close the launcher or the game. Windows asks for permission once."
+                                           Style="{StaticResource BodyText}" />
+                                <Button x:Name="InstallButton"
+                                        Content="Install the node"
+                                        Style="{StaticResource AccentButton}"
+                                        Height="50"
+                                        FontSize="16"
+                                        Margin="0,16,0,0"
+                                        Click="OnInstallClick" />
+                                <TextBlock x:Name="IntroNote" Style="{StaticResource HintText}" FontSize="13" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </DockPanel>
+
+        <!-- First setup, and the progress of an update -->
+        <Grid x:Name="SetupPage" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="222" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="#10181C" BorderBrush="#263A45" BorderThickness="0,0,1,0" Padding="24,26">
+                <DockPanel LastChildFill="False">
+                    <StackPanel x:Name="StepList" DockPanel.Dock="Top">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <Border x:Name="Step1Box" Style="{StaticResource StepBox}"><TextBlock x:Name="Step1Number" Style="{StaticResource StepText}" HorizontalAlignment="Center" /></Border>
+                            <TextBlock x:Name="Step1Text" Text="Owner" Style="{StaticResource StepText}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <Border x:Name="Step2Box" Style="{StaticResource StepBox}"><TextBlock x:Name="Step2Number" Style="{StaticResource StepText}" HorizontalAlignment="Center" /></Border>
+                            <TextBlock x:Name="Step2Text" Text="Node" Style="{StaticResource StepText}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="Step3Box" Style="{StaticResource StepBox}"><TextBlock x:Name="Step3Number" Style="{StaticResource StepText}" HorizontalAlignment="Center" /></Border>
+                            <TextBlock x:Name="Step3Text" Text="Onboarding" Style="{StaticResource StepText}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock x:Name="ProgressTitle" Style="{StaticResource ListTitle}" />
+                        <ProgressBar x:Name="InstallProgress" Style="{StaticResource DarkProgressBar}" Margin="0,8,0,8" />
+                        <TextBlock x:Name="ProgressDetail" Style="{StaticResource HintText}" />
+                        <Button x:Name="RetryInstallButton"
+                                Content="Try again"
+                                Style="{StaticResource DarkButton}"
+                                HorizontalAlignment="Left"
+                                Margin="0,10,0,0"
+                                Visibility="Collapsed"
+                                Click="OnRetryInstallClick" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <DockPanel Grid.Column="1">
+                <Border x:Name="SetupButtons" DockPanel.Dock="Bottom" Background="{StaticResource BgBarBrush}" BorderBrush="#263A45" BorderThickness="0,1,0,0" Padding="32,13">
+                    <DockPanel LastChildFill="False">
+                        <Button x:Name="BackButton" Content="Back" Style="{StaticResource DarkButton}" MinWidth="80" Height="40" Click="OnBackClick" />
+                        <Button x:Name="NextButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}" MinWidth="180" Height="40" Click="OnNextClick" />
+                        <TextBlock x:Name="SetupProblem" DockPanel.Dock="Right" Style="{StaticResource HintText}" FontSize="13" Foreground="#FF9C8F" MaxWidth="390" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    </DockPanel>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <Grid Margin="32,24,32,16">
+                        <StackPanel x:Name="WaitStep">
+                            <TextBlock x:Name="WaitHeading" Style="{StaticResource Heading}" />
+                            <TextBlock x:Name="WaitText" Style="{StaticResource BodyText}" FontSize="15" Margin="0,6,0,0" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="OwnerStep">
+                            <TextBlock Text="Create the owner" Style="{StaticResource Heading}" />
+                            <TextBlock Text="This login protects the node on this PC. It is not a game account." Style="{StaticResource BodyText}" FontSize="15" Margin="0,4,0,18" />
+                            <StackPanel Width="420" HorizontalAlignment="Left">
+                                <TextBlock Text="Username" Style="{StaticResource FieldLabel}" />
+                                <TextBox x:Name="UsernameBox" Style="{StaticResource DarkTextBox}" Height="40" FontSize="14" MaxLength="32" AutomationProperties.Name="Username" />
+                                <TextBlock Text="Letters, numbers, _ and -." Style="{StaticResource HintText}" Margin="0,5,0,16" />
+                                <TextBlock Text="Password" Style="{StaticResource FieldLabel}" />
+                                <PasswordBox x:Name="PasswordInput" Style="{StaticResource DarkPasswordBox}" Height="40" FontSize="14" AutomationProperties.Name="Password" />
+                                <TextBlock Text="At least 8 characters." Style="{StaticResource HintText}" Margin="0,5,0,16" />
+                                <TextBlock Text="Confirm password" Style="{StaticResource FieldLabel}" />
+                                <PasswordBox x:Name="ConfirmInput" Style="{StaticResource DarkPasswordBox}" Height="40" FontSize="14" AutomationProperties.Name="Confirm password" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="DetailsStep">
+                            <TextBlock Text="Name your node" Style="{StaticResource Heading}" />
+                            <TextBlock Text="Players see this name as the owner of your game servers." Style="{StaticResource BodyText}" FontSize="15" Margin="0,4,0,16" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Node name" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="NodeNameBox" Style="{StaticResource DarkTextBox}" Height="40" FontSize="14" MaxLength="64" AutomationProperties.Name="Node name" />
+                                    <TextBlock Text="Max game servers (0.9 GB memory each)" Style="{StaticResource FieldLabel}" Margin="0,16,0,6" />
+                                    <ComboBox x:Name="MaxServersBox" Style="{StaticResource DarkComboBox}" Height="40" FontSize="14" AutomationProperties.Name="Max game servers" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Region" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="RegionBox" Style="{StaticResource DarkComboBox}" Height="40" FontSize="14" AutomationProperties.Name="Region" />
+                                    <TextBlock Text="Public host (your internet address)" Style="{StaticResource FieldLabel}" Margin="0,16,0,6" />
+                                    <TextBox x:Name="PublicHostBox" Style="{StaticResource DarkTextBox}" Height="40" FontSize="14" MaxLength="128" AutomationProperties.Name="Public host" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="How players reach you" Style="{StaticResource FieldLabel}" Margin="0,18,0,6" />
+                            <Border Background="#1B2A33" BorderBrush="{StaticResource BorderInputBrush}" BorderThickness="1" Padding="16,11">
+                                <StackPanel>
+                                    <TextBlock Text="Port forwarding" Style="{StaticResource ListTitle}" />
+                                    <TextBlock Text="Forward UDP 7777 to 7790 and UDP 8999 to this PC in your router. Everyone can join." Style="{StaticResource BodyText}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="SetupLocalAddress" Style="{StaticResource HintText}" FontSize="13" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="OnboardingStep">
+                            <TextBlock Text="Onboarding" Style="{StaticResource Heading}" />
+                            <TextBlock Text="Your node pairs with Main Server by its own key. There is no token to paste." Style="{StaticResource BodyText}" FontSize="15" Margin="0,4,0,18" />
+                            <Border x:Name="OnboardingBox" BorderThickness="1" Padding="20,16">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,20,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse x:Name="OnboardingDot" Style="{StaticResource StatusDot}" />
+                                            <TextBlock x:Name="OnboardingState" Style="{StaticResource SubHeading}" FontSize="19" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="OnboardingText" Style="{StaticResource BodyText}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="OnboardingCodeBox" Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Onboarding code" Style="{StaticResource HintText}" TextAlignment="Right" />
+                                        <TextBlock x:Name="OnboardingCode" Foreground="{StaticResource HeadingBrush}" FontFamily="Consolas" FontSize="21" FontWeight="Bold" TextAlignment="Right" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="If Main Server is set to approve by hand, the node waits up to 48 hours and connects by itself. You can close the launcher."
+                                       Style="{StaticResource HintText}"
+                                       FontSize="13"
+                                       Margin="0,10,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+
+        <!-- Installed -->
+        <DockPanel x:Name="StatusPage" Visibility="Collapsed">
+            <ContentControl DockPanel.Dock="Top" Style="{StaticResource Banner}" Height="168">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,24,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="StatusStateDot" Style="{StaticResource StatusDot}" />
+                            <TextBlock x:Name="StatusState" Style="{StaticResource ListTitle}" />
+                        </StackPanel>
+                        <TextBlock x:Name="StatusName" Style="{StaticResource Heading}" FontSize="31" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="StatusDetail" Style="{StaticResource BodyText}" Foreground="#E3EDF1" FontSize="15" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <Button x:Name="OpenButton" Style="{StaticResource AccentButton}" Width="234" Height="52" FontSize="17" Click="OnOpenClick" />
+                        <TextBlock x:Name="OpenHint" Style="{StaticResource HintText}" FontSize="13" Foreground="#D6E0E4" TextAlignment="Center" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Grid>
+            </ContentControl>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid Margin="24,20,24,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="36" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="How players reach you" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
+                        <Border Background="#1B2A33" BorderBrush="{StaticResource BorderInputBrush}" BorderThickness="1" Padding="16,11">
+                            <StackPanel>
+                                <TextBlock Text="Port forwarding" Style="{StaticResource ListTitle}" />
+                                <TextBlock Text="Forward UDP 7777 to 7790 and UDP 8999 to this PC in your router. Everyone can join." Style="{StaticResource BodyText}" Margin="0,2,0,0" />
+                                <TextBlock x:Name="StatusLocalAddress" Style="{StaticResource HintText}" FontSize="13" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="NewMapsPanel" Visibility="Collapsed">
+                            <TextBlock Text="Your custom maps" Style="{StaticResource SubHeading}" Margin="0,20,0,8" />
+                            <Border Style="{StaticResource Rule}">
+                                <StackPanel>
+                                    <TextBlock x:Name="NewMapsText" Style="{StaticResource BodyText}" />
+                                    <Button x:Name="CopyMapsButton" Content="Copy to the node" Style="{StaticResource DarkButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnCopyMapsClick" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Windows service" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource Rule}">
+                            <StackPanel>
+                                <TextBlock Text="Starts with Windows. Closing the launcher doesn't stop it." Style="{StaticResource BodyText}" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button x:Name="RestartButton" Content="Restart" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnRestartClick" />
+                                    <Button x:Name="StartStopButton" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnStartStopClick" />
+                                    <Button x:Name="UninstallButton" Content="Uninstall" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnUninstallClick" />
+                                </WrapPanel>
+                                <TextBlock x:Name="ServiceProblem" Style="{StaticResource HintText}" FontSize="13" Foreground="#FF9C8F" />
+                                <Button x:Name="UpdateNodeButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Visibility="Collapsed" Click="OnUpdateNodeClick" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Maps, servers and settings" Style="{StaticResource SubHeading}" Margin="0,16,0,8" />
+                        <Border Style="{StaticResource Rule}">
+                            <TextBlock Text="Change these in the node's browser app. New maps in its map folder show up there by themselves." Style="{StaticResource BodyText}" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -132,9 +132,24 @@ try {
     $button = Wait-Until { Find-Element $first.Id AutomationId LauncherUpdateButton } 'the launcher update button'
     Save-Screenshot '1-update-offered'
     $window = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $first.Id).MainWindowHandle).Current.BoundingRectangle
-    foreach ($id in 'LauncherTitleText', 'BackToLiveButton', 'LauncherUpdateButton', 'LocateButton', 'FilesDataGrid', 'PlayButton') {
-        $box = (Find-Element $first.Id AutomationId $id).Current.BoundingRectangle
-        Assert ($box.Height -gt 15 -and $window.Contains($box)) "$id is fully visible ($box)"
+    # Each page, and what has to fit on it. The window is at its highest here, with both bars.
+    $pages = [ordered]@{
+        PlayTab          = 'LauncherTitleText', 'BackToLiveButton', 'LauncherUpdateButton', 'FindGameButton', 'PlayButton'
+        ModsTab          = 'ModsGrid', 'AccountButton'
+        NodeTab          = , 'InstallButton'
+        SettingsTab      = , 'LocateButton'
+        FilesSettingsTab = , 'FilesDataGrid'
+        ServersSettingsTab = , 'ServersTextBox'
+        UpdateSettingsTab = , 'UpdateUrlBox'
+    }
+    foreach ($page in $pages.Keys) {
+        (Find-Element $first.Id AutomationId $page).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Seconds 1
+        foreach ($id in $pages[$page]) {
+            $box = (Find-Element $first.Id AutomationId $id).Current.BoundingRectangle
+            Assert ($box.Height -gt 15 -and $window.Contains($box)) "$id is fully visible ($box)"
+        }
+        Save-Screenshot "1-$page"
     }
     Invoke-Button $button
     $ok = Wait-Until { Find-Element $first.Id Name OK } 'the message about the damaged download'

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 
@@ -36,6 +37,67 @@ public static class StunClient
         return type == BindingSuccessResponseType &&
                cookie == MagicCookie &&
                response.Slice(8, 12).SequenceEqual(request.Slice(8, 12));
+    }
+
+    /// <summary>Returns this PC's address as the STUN server sees it, or <see langword="null"/>.</summary>
+    public static IPAddress? ReadMappedAddress(ReadOnlySpan<byte> response)
+    {
+        const ushort XorMappedAddress = 0x0020;
+        int offset = 20;
+        while (offset + 4 <= response.Length)
+        {
+            ushort type = BinaryPrimitives.ReadUInt16BigEndian(response.Slice(offset, 2));
+            int length = BinaryPrimitives.ReadUInt16BigEndian(response.Slice(offset + 2, 2));
+            offset += 4;
+            if (offset + length > response.Length)
+            {
+                return null;
+            }
+
+            // Family 1 is IPv4. The address is XORed with the magic cookie.
+            if (type == XorMappedAddress && length == 8 && response[offset + 1] == 1)
+            {
+                uint address = BinaryPrimitives.ReadUInt32BigEndian(response.Slice(offset + 4, 4)) ^ MagicCookie;
+                byte[] bytes = new byte[4];
+                BinaryPrimitives.WriteUInt32BigEndian(bytes, address);
+                return new IPAddress(bytes);
+            }
+
+            offset += (length + 3) & ~3;
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns this PC's public IPv4 address, or <see langword="null"/> when the server does not answer.</summary>
+    public static async Task<IPAddress?> GetPublicAddressAsync(string host, int port, CancellationToken cancellationToken = default)
+    {
+        using var udp = new UdpClient(AddressFamily.InterNetwork);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            byte[] request = BuildBindingRequest();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(1));
+            try
+            {
+                await udp.SendAsync(request, request.Length, host, port).ConfigureAwait(false);
+                UdpReceiveResult result = await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false);
+                if (IsMatchingBindingResponse(request, result.Buffer))
+                {
+                    return ReadMappedAddress(result.Buffer);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // A lost packet: ask again.
+            }
+            catch (SocketException)
+            {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     public static async Task<double?> ProbeRttAsync(

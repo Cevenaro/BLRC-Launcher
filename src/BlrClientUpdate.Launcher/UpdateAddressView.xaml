@@ -1,18 +1,7 @@
-<Window x:Class="BlrClientUpdate.Launcher.SettingsWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Update Settings"
-        Icon="Assets/app.ico"
-        Width="540"
-        SizeToContent="Height"
-        ResizeMode="NoResize"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
-        Background="{StaticResource BgWindowBrush}"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display">
-    <Grid Margin="20,18,20,18">
+<UserControl x:Class="BlrClientUpdate.Launcher.UpdateAddressView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="32,26,32,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -22,17 +11,8 @@
 
         <!-- Dialog Header -->
         <StackPanel Grid.Row="0" Margin="0,0,0,16">
-            <TextBlock Text="Update Server Settings"
-                       Foreground="#F97316"
-                       FontFamily="Segoe UI"
-                       FontSize="16"
-                       FontWeight="Bold" />
-            <TextBlock Text="Configure the Client Update Server Public API endpoint and Ed25519 publisher key pin."
-                       Foreground="{StaticResource TextMutedBrush}"
-                       FontFamily="Segoe UI"
-                       FontSize="12"
-                       Margin="0,3,0,0"
-                       TextWrapping="Wrap" />
+            <TextBlock Text="Update address" Style="{StaticResource Heading}" />
+            <TextBlock Text="Where the launcher gets game patches, and the key that signs them. Most players never change this." Style="{StaticResource BodyText}" Margin="0,4,0,0" />
         </StackPanel>
 
         <!-- Update Server URL -->
@@ -102,19 +82,12 @@
         </StackPanel>
 
         <!-- Footer Buttons -->
-        <StackPanel Grid.Row="3"
-                    Orientation="Horizontal"
-                    HorizontalAlignment="Right">
-            <Button Content="Cancel"
-                    Style="{StaticResource DarkButton}"
-                    MinWidth="86"
-                    Margin="0,0,10,0"
-                    IsCancel="True" />
+        <StackPanel Grid.Row="3" Orientation="Horizontal">
             <Button Content="Save"
                     Style="{StaticResource AccentButton}"
                     MinWidth="96"
-                    IsDefault="True"
                     Click="OnSaveClick" />
+            <TextBlock x:Name="SavedText" Style="{StaticResource HintText}" FontSize="13" VerticalAlignment="Center" Margin="14,0,0,0" />
         </StackPanel>
     </Grid>
-</Window>
+</UserControl>

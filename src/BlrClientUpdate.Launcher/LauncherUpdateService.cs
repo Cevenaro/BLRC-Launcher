@@ -1,11 +1,5 @@
-using System.IO;
-using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Launcher;
@@ -32,27 +26,13 @@ public sealed record LauncherRelease(LauncherVersion Version, string DownloadUrl
 /// </summary>
 public sealed class LauncherUpdateService : IDisposable
 {
-    private const int MaxListBytes = 8 * 1024 * 1024;
-    private const long MaxProgramBytes = 1024L * 1024 * 1024;
-    private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
-
     private readonly LauncherUpdateOptions _options;
-    private readonly HttpClient _http;
+    private readonly GitHubReleases _github;
 
     public LauncherUpdateService(LauncherUpdateOptions? options = null, HttpMessageHandler? handler = null)
     {
         _options = options ?? LauncherUpdateOptions.Current;
-        _http = new HttpClient(handler ?? new SocketsHttpHandler
-        {
-            // GitHub redirects downloads to its file server. A redirect from HTTPS to HTTP is never followed.
-            MaxAutomaticRedirections = 5,
-            ConnectTimeout = TimeSpan.FromSeconds(10)
-        })
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd(BlrConstants.UserAgent);
+        _github = new GitHubReleases(handler);
     }
 
     /// <summary>
@@ -67,31 +47,7 @@ public sealed class LauncherUpdateService : IDisposable
             return null;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(ListTimeout);
-        GitHubRelease[]? releases;
-        try
-        {
-            using HttpResponseMessage response = await _http
-                .GetAsync(_options.ReleasesUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
-                .ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK)
-            {
-                return null;
-            }
-
-            await response.Content.LoadIntoBufferAsync(MaxListBytes, timeout.Token).ConfigureAwait(false);
-            releases = await response.Content.ReadFromJsonAsync<GitHubRelease[]>(timeout.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException)
-        {
-            return null;
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            return null;
-        }
-
+        GitHubRelease[]? releases = await _github.ListAsync(_options.ReleasesUrl, ct).ConfigureAwait(false);
         return (releases ?? [])
             .Select(ReadRelease)
             .Where(r => r is not null && r.Version.CompareTo(_options.CurrentVersion) > 0)
@@ -101,7 +57,6 @@ public sealed class LauncherUpdateService : IDisposable
     /// <summary>Returns <see langword="null"/> for a release that this launcher can't use.</summary>
     private LauncherRelease? ReadRelease(GitHubRelease release)
     {
-        const string DigestPrefix = "sha256:";
         if (release.Draft ||
             release.Tag?.StartsWith('v') != true ||
             !LauncherVersion.TryParse(release.Tag[1..], out LauncherVersion? version) ||
@@ -112,11 +67,8 @@ public sealed class LauncherUpdateService : IDisposable
 
         // The release workflow gives the program this name.
         string name = version.IsBeta ? "BLRC-Launcher-BETA.exe" : "BLRC-Launcher.exe";
-        GitHubAsset? asset = release.Assets?.FirstOrDefault(a => a.Name == name);
-        return asset is { DownloadUrl: not null, Size: > 0 and <= MaxProgramBytes } &&
-               asset.Digest?.StartsWith(DigestPrefix, StringComparison.Ordinal) == true &&
-               Sha256Helper.IsValidHexSha256(asset.Digest[DigestPrefix.Length..], allowUppercase: false)
-            ? new LauncherRelease(version, asset.DownloadUrl, asset.Size, asset.Digest[DigestPrefix.Length..])
+        return release.FindAsset(name) is { } asset
+            ? new LauncherRelease(version, asset.DownloadUrl, asset.Size, asset.Sha256)
             : null;
     }
 
@@ -124,81 +76,12 @@ public sealed class LauncherUpdateService : IDisposable
     /// Downloads the program to <paramref name="destination"/>. The file only stays there when its size and SHA-256
     /// match the release on GitHub.
     /// </summary>
-    public async Task DownloadAsync(
+    public Task DownloadAsync(
         LauncherRelease release,
         string destination,
         IProgress<double>? progress = null,
-        CancellationToken ct = default)
-    {
-        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bool complete = false;
-        try
-        {
-            await using var file = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None);
-            stall.CancelAfter(StallTimeout);
-            using HttpResponseMessage response = await _http
-                .GetAsync(release.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, stall.Token)
-                .ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK)
-            {
-                throw new ClientUpdateException($"The launcher download failed (HTTP {(int)response.StatusCode}).");
-            }
+        CancellationToken ct = default) =>
+        _github.DownloadAsync("launcher", new(release.DownloadUrl, release.Size, release.Sha256), destination, progress, ct);
 
-            await using Stream content = await response.Content.ReadAsStreamAsync(stall.Token).ConfigureAwait(false);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[128 * 1024];
-            long written = 0;
-            int read;
-            while ((read = await content.ReadAsync(buffer, stall.Token).ConfigureAwait(false)) > 0)
-            {
-                written += read;
-                if (written > release.Size)
-                {
-                    break;
-                }
-
-                hash.AppendData(buffer, 0, read);
-                await file.WriteAsync(buffer.AsMemory(0, read), stall.Token).ConfigureAwait(false);
-                stall.CancelAfter(StallTimeout);
-                progress?.Report((double)written / release.Size);
-            }
-
-            if (written != release.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
-            {
-                throw new ClientUpdateException("The downloaded launcher does not match the release on GitHub. It was not installed.");
-            }
-
-            file.Flush(flushToDisk: true);
-            complete = true;
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new ClientUpdateException("The launcher download stopped responding. Try again later.");
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new ClientUpdateException($"The launcher download failed: {ex.Message}", ex);
-        }
-        finally
-        {
-            if (!complete)
-            {
-                LauncherSwap.TryDelete(destination);
-            }
-        }
-    }
-
-    public void Dispose() => _http.Dispose();
-
-    private sealed record GitHubRelease(
-        [property: JsonPropertyName("tag_name")] string? Tag,
-        bool Draft,
-        bool Prerelease,
-        GitHubAsset[]? Assets);
-
-    private sealed record GitHubAsset(
-        string? Name,
-        long Size,
-        string? Digest,
-        [property: JsonPropertyName("browser_download_url")] string? DownloadUrl);
+    public void Dispose() => _github.Dispose();
 }

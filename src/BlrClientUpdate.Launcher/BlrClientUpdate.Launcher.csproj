@@ -19,14 +19,26 @@
        self-update test replaces it. -->
   <PropertyGroup>
     <LauncherReleasesUrl Condition="'$(LauncherReleasesUrl)' == ''">https://api.github.com/repos/Cevenaro/BLRC-Launcher/releases?per_page=50</LauncherReleasesUrl>
+    <!-- Where the launcher finds the BLRC Community Node. -->
+    <NodeReleasesUrl Condition="'$(NodeReleasesUrl)' == ''">https://api.github.com/repos/Cevenaro/BLRC-Community-Node/releases?per_page=20</NodeReleasesUrl>
   </PropertyGroup>
 
   <ItemGroup>
     <AssemblyMetadata Include="LauncherReleasesUrl" Value="$(LauncherReleasesUrl)" />
+    <AssemblyMetadata Include="NodeReleasesUrl" Value="$(NodeReleasesUrl)" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo.png" />
+    <Resource Include="Assets\skull-orange.jpg" />
+    <Resource Include="Assets\heavymetal.png" />
+    <Resource Include="Assets\Play-Bold.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlrClientUpdate.Tests" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="9.0.10" />
   </ItemGroup>
 
   <ItemGroup>

@@ -5,17 +5,24 @@ using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Launcher;
 
-public partial class SettingsWindow : Window
+public partial class UpdateAddressView : UserControl
 {
     private static readonly SolidColorBrush ValidKeyBrush = new(Color.FromRgb(0x34, 0xD3, 0x99));
     private static readonly SolidColorBrush CustomKeyBrush = new(Color.FromRgb(0xFB, 0xBF, 0x24));
     private static readonly SolidColorBrush InvalidKeyBrush = new(Color.FromRgb(0xF8, 0x71, 0x71));
 
-    public SettingsWindow(string currentUpdateUrl, string currentPublisherKey)
+    public UpdateAddressView()
     {
         InitializeComponent();
         DefaultUrlHintText.Text =
             $"Default: {LauncherSettingsService.DefaultUpdateUrl}. Override for a custom/local server (e.g. http://127.0.0.1:5120), or leave empty for offline-only play.";
+    }
+
+    /// <summary>The player saved another address or key.</summary>
+    public event EventHandler? Saved;
+
+    public void Show(string currentUpdateUrl, string currentPublisherKey)
+    {
         UpdateUrlBox.Text = currentUpdateUrl ?? string.Empty;
         PublisherKeyBox.Text = currentPublisherKey ?? string.Empty;
         RefreshFingerprintPreview();
@@ -74,7 +81,7 @@ public partial class SettingsWindow : Window
                 (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
             {
                 MessageBox.Show(
-                    this,
+                    Window.GetWindow(this)!,
                     "Update Server URL must be a valid http:// or https:// URL (or empty for offline play).",
                     "Update Settings",
                     MessageBoxButton.OK,
@@ -89,7 +96,7 @@ public partial class SettingsWindow : Window
             !Ed25519Signing.TryDecodePublicKeyBase64(customKey, out _, out string? keyError))
         {
             MessageBox.Show(
-                this,
+                Window.GetWindow(this)!,
                 $"Publisher Public Key is not a valid 32-byte Base64 Ed25519 public key:\n\n{keyError}",
                 "Update Settings",
                 MessageBoxButton.OK,
@@ -100,6 +107,7 @@ public partial class SettingsWindow : Window
 
         UpdatedUpdateUrl = url;
         UpdatedPublisherKey = customKey;
-        DialogResult = true;
+        SavedText.Text = "Saved.";
+        Saved?.Invoke(this, EventArgs.Empty);
     }
 }
