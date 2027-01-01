@@ -63,7 +63,7 @@ public sealed class BetaLauncherTests : IDisposable
     public void LauncherVersion_OrdersBetasBeforeTheFinalVersion()
     {
         string[] order = ["1.0.7", "1.1.0-beta.1", "1.1.0-beta.2", "1.1.0-beta.10", "1.1.0", "1.1.1-beta.1", "1.1.1"];
-        Assert.Equal(order, order.Reverse().Select(LauncherVersion.Parse).Order().Select(static v => v.ToString()));
+        Assert.Equal(order, Enumerable.Reverse(order).Select(LauncherVersion.Parse).Order().Select(static v => v.ToString()));
         foreach (string bad in new[] { "", "1.1", "1.1.0-beta", "1.1.0-beta.0", "1.1.0b", "v1.1.0", "1.1.0\n" })
         {
             Assert.False(LauncherVersion.TryParse(bad, out _));

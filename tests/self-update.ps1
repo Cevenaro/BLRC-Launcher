@@ -68,8 +68,8 @@ $builds = @{}
 foreach ($version in '90.0.0-beta.1', '90.0.0-beta.2') {
     $out = Join-Path $WorkDir "build-$version"
     Invoke-Dotnet publish "$repo\src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj" -c Release -r win-x64 --self-contained true `
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true `
-        -p:DebugType=none -p:Version=$version -p:LauncherUpdateUrl=http://127.0.0.1:$Port "-p:LauncherUpdateKey=$publicKey" -o $out
+        "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" "-p:IncludeAllContentForSelfExtract=true" `
+        "-p:DebugType=none" "-p:Version=$version" "-p:LauncherUpdateUrl=http://127.0.0.1:$Port" "-p:LauncherUpdateKey=$publicKey" -o $out
     $builds[$version] = Join-Path $out 'BLRC Launcher.exe'
 }
 
@@ -87,7 +87,7 @@ New-Item -ItemType Directory -Force -Path $stub | Out-Null
   </PropertyGroup>
 </Project>
 '@ | Set-Content -LiteralPath "$stub\stub.csproj"
-Invoke-Dotnet publish "$stub\stub.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o "$stub\out"
+Invoke-Dotnet publish "$stub\stub.csproj" -c Release -r win-x64 --self-contained true "-p:PublishSingleFile=true" -o "$stub\out"
 
 Copy-Item -LiteralPath $builds['90.0.0-beta.1'] -Destination $app
 $oldHash = Get-Hash $app
