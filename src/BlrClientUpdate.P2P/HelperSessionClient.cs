@@ -186,6 +186,9 @@ public sealed class HelperSessionClient : IAsyncDisposable
         }
     }
 
+    /// <summary>The game can load the mods of a server. The main server shows servers with mods only then.</summary>
+    public bool ModsSupported { get; set; }
+
     /// <summary>
     /// Grace window before auto-stopping after the host leaves when <see cref="AutoStopOnLeave"/> is enabled.
     /// </summary>
@@ -666,6 +669,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
                 writer.WriteStartObject();
                 writer.WriteString("type"u8, isResume ? "resume"u8 : "hello"u8);
                 writer.WriteString("token"u8, authTokenBytes);
+                writer.WriteBoolean("mods_v1"u8, ModsSupported);
                 writer.WriteEndObject();
             }
 

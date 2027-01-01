@@ -117,7 +117,12 @@ public sealed class ParsedCommandLine
         "--blr-ini",
         "--version",
         "--notes",
-        "--home"
+        "--home",
+        "--folder",
+        "--id",
+        "--name",
+        "--author",
+        "--description"
     };
 
     public static ParsedCommandLine Parse(IReadOnlyList<string> args)
