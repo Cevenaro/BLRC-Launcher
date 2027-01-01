@@ -191,44 +191,49 @@ public sealed class BetaLauncherTests : IDisposable
     // ---- Updates of the launcher itself ----
 
     [Theory]
-    [InlineData("1.1.0-beta.1", "1.1.0-beta.2", true)]
-    [InlineData("1.1.0-beta.2", "1.1.0", true)]
-    [InlineData("1.1.0-beta.2", "1.1.0-beta.2", false)]
-    [InlineData("1.1.0-beta.2", "1.1.0-beta.1", false)]
-    public async Task LauncherUpdate_OffersOnlyNewerVersions(string current, string published, bool offered)
+    [InlineData("1.1.0-beta.1", "1.1.0-beta.2", "1.1.0-beta.2")]
+    [InlineData("1.1.0-beta.1", "1.1.0-beta.10,1.1.0-beta.9", "1.1.0-beta.10")]
+    [InlineData("1.1.0-beta.2", "1.1.0,1.1.0-beta.3", "1.1.0")]
+    [InlineData("1.1.0-beta.2", "1.1.0-beta.2,1.1.0-beta.1,1.0.8", null)]
+    [InlineData("1.1.0", "1.2.0-beta.1,1.1.0", null)]
+    [InlineData("1.1.0", "1.2.0-beta.1,1.1.1", "1.1.1")]
+    public async Task LauncherUpdate_OffersTheNewestVersionOfItsChannel(string current, string published, string? offered)
     {
-        PublishLauncher(published, "beta", "new launcher");
+        PublishLaunchers([.. published.Split(',').Select(v => GitHubRelease(v, "new launcher"))]);
         using LauncherUpdateService service = CreateLauncherService(current);
-        Assert.Equal(offered, await service.CheckAsync() is not null);
+        Assert.Equal(offered, (await service.CheckAsync())?.Version.ToString());
     }
 
     [Fact]
-    public async Task LauncherUpdate_RefusesOtherKeysOtherChannelsAndClientReleases()
+    public async Task LauncherUpdate_IgnoresReleasesItCannotUse()
     {
         using LauncherUpdateService service = CreateLauncherService("1.1.0-beta.1");
         Assert.Null(await service.CheckAsync());
 
-        PublishLauncher("1.1.0-beta.2", "beta", "x", Ed25519Signing.GenerateKeyPair());
-        await Assert.ThrowsAsync<SignatureVerificationException>(() => service.CheckAsync());
+        _server.Files["/releases"] = "{ not json"u8.ToArray();
+        Assert.Null(await service.CheckAsync());
 
-        PublishLauncher("1.1.0", "live", "x", path: "/v1/beta/launcher.json");
-        await Assert.ThrowsAsync<ManifestVerificationException>(() => service.CheckAsync());
+        PublishLaunchers(
+            GitHubRelease("2.0.0", "x", draft: true),
+            GitHubRelease("2.0.0", "x", name: "BLRC-Launcher-v2.0.0.exe"),
+            GitHubRelease("2.0.0", "x", digest: null),
+            GitHubRelease("2.0.0", "x", digest: "sha512:00"),
+            GitHubRelease("2.0.0-rc.1", "x"),
+            new { tag_name = "nightly", draft = false, prerelease = false });
+        Assert.Null(await service.CheckAsync());
 
-        // A client release that is signed with the same key still is no launcher.
-        string manifest = JsonSerializer.Serialize(new { kind = "other", format = 1, version = "1.1.0" });
-        _server.Files["/v1/beta/launcher.json"] = JsonSerializer.SerializeToUtf8Bytes(
-            new SignedLauncherRelease(manifest, Ed25519Signing.SignUtf8(manifest, _key)), ProtocolJson.Options);
-        await Assert.ThrowsAsync<ManifestVerificationException>(() => service.CheckAsync());
-
-        Assert.Throws<ManifestVerificationException>(() => PublishLauncher("1.1.0-beta.2", "live", "x"));
+        // A live launcher also leaves out a live version that is still marked as a pre-release.
+        PublishLaunchers(GitHubRelease("2.0.0", "x", prerelease: true));
+        using LauncherUpdateService live = CreateLauncherService("1.1.0");
+        Assert.Null(await live.CheckAsync());
     }
 
     [Fact]
-    public async Task LauncherUpdate_IsOffWithoutAKey()
+    public async Task LauncherUpdate_IsOffWithoutAnAddress()
     {
-        PublishLauncher("9.0.0", "beta", "x");
+        PublishLaunchers(GitHubRelease("9.0.0", "x"));
         using var service = new LauncherUpdateService(
-            new LauncherUpdateOptions(Url, string.Empty, "beta", LauncherVersion.Parse("1.1.0-beta.1")), _server);
+            new LauncherUpdateOptions(string.Empty, LauncherVersion.Parse("1.1.0-beta.1")), _server);
         Assert.Null(await service.CheckAsync());
         Assert.Empty(_server.Requests);
     }
@@ -236,15 +241,16 @@ public sealed class BetaLauncherTests : IDisposable
     [Fact]
     public async Task LauncherUpdate_KeepsADownloadOnlyWhenItMatches()
     {
-        LauncherRelease release = PublishLauncher("1.1.0-beta.2", "beta", "new launcher");
+        PublishLaunchers(GitHubRelease("1.1.0-beta.2", "new launcher"));
         using LauncherUpdateService service = CreateLauncherService("1.1.0-beta.1");
+        LauncherRelease release = (await service.CheckAsync())!;
         string file = Path.Combine(_dir, "launcher.exe.new");
         await service.DownloadAsync(release, file);
         Assert.Equal("new launcher", File.ReadAllText(file));
 
         foreach (string bad in new[] { "bad launcher", "short", "new launcher and more" })
         {
-            _server.Files[LauncherRelease.GetFilePath(release.Sha256)] = Encoding.UTF8.GetBytes(bad);
+            _server.Files["/download/1.1.0-beta.2"] = Encoding.UTF8.GetBytes(bad);
             await Assert.ThrowsAsync<ClientUpdateException>(() => service.DownloadAsync(release, file));
             Assert.False(File.Exists(file));
         }
@@ -279,44 +285,12 @@ public sealed class BetaLauncherTests : IDisposable
         Assert.Equal([program], Directory.GetFiles(_dir, "launcher.exe*"));
     }
 
-    [Fact]
-    public async Task LauncherRelease_CommandWritesWhatTheLauncherReads()
-    {
-        // On Windows the command compares the version inside the program, so it needs a real one.
-        string exe = OperatingSystem.IsWindows() ? typeof(BlrConstants).Assembly.Location : Path.Combine(_live, "Binaries", "Win32", "BLR.exe");
-        string version = BlrConstants.Version.ToString();
-        string keyPath = Path.Combine(_dir, "launcher-key.json");
-        Ed25519Signing.SaveKeyFile(keyPath, _key);
-        string output = Path.Combine(_dir, "out");
-
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
-        int exit = await CliApp.RunAsync(
-            ["launcher-release", "--exe", exe, "--version", version, "--channel", "beta", "--notes", "Hi", "--out", output, "--key", keyPath],
-            stdout,
-            stderr);
-        Assert.Equal(string.Empty, stderr.ToString());
-        Assert.Equal(0, exit);
-
-        foreach (string file in Directory.GetFiles(output, "*", SearchOption.AllDirectories))
-        {
-            _server.Files["/" + Path.GetRelativePath(output, file).Replace('\\', '/')] = File.ReadAllBytes(file);
-        }
-
-        using LauncherUpdateService service = CreateLauncherService("1.0.0");
-        LauncherRelease? release = await service.CheckAsync();
-        Assert.Equal((version, "Hi"), (release!.Version, release.Notes));
-        string copy = Path.Combine(_dir, "copy.exe");
-        await service.DownloadAsync(release, copy);
-        Assert.Equal(File.ReadAllBytes(exe), File.ReadAllBytes(copy));
-    }
-
     // ---- Helpers ----
 
     private ClientPatchService CreatePatchService() => new(new HttpClient(_server, disposeHandler: false), _pin);
 
     private LauncherUpdateService CreateLauncherService(string current)
-        => new(new LauncherUpdateOptions(Url, _key.PublicKey, "beta", LauncherVersion.Parse(current)), _server);
+        => new(new LauncherUpdateOptions(Url + "/releases", LauncherVersion.Parse(current)), _server);
 
     private async Task<ClientCheckResult> InstallAsync(
         ClientPatchService service,
@@ -347,15 +321,38 @@ public sealed class BetaLauncherTests : IDisposable
             ManifestSerializer.CreateSignedEnvelope(version: version, files: entries, publisherKey: _key, notes: ""), ProtocolJson.Options);
     }
 
-    private LauncherRelease PublishLauncher(string version, string channel, string content, PublisherKeyFile? key = null, string? path = null)
+    private void PublishLaunchers(params object[] releases)
+        => _server.Files["/releases"] = JsonSerializer.SerializeToUtf8Bytes(releases);
+
+    /// <summary>A release as GitHub lists it, with the program to download.</summary>
+    private object GitHubRelease(
+        string version,
+        string content,
+        bool draft = false,
+        bool? prerelease = null,
+        string? name = null,
+        string? digest = "")
     {
         byte[] program = Encoding.UTF8.GetBytes(content);
-        var release = new LauncherRelease(
-            LauncherRelease.ReleaseKind, 1, channel, version, "notes", "2027-01-01T00:00:00Z", program.Length, Sha256Helper.ComputeHex(program));
-        _server.Files[path ?? LauncherRelease.GetManifestPath(channel)] =
-            JsonSerializer.SerializeToUtf8Bytes(SignedLauncherRelease.Create(release, key ?? _key), ProtocolJson.Options);
-        _server.Files[LauncherRelease.GetFilePath(release.Sha256)] = program;
-        return release;
+        bool isBeta = version.Contains("-beta.", StringComparison.Ordinal);
+        _server.Files["/download/" + version] = program;
+        return new
+        {
+            tag_name = "v" + version,
+            draft,
+            prerelease = prerelease ?? isBeta,
+            assets = new object[]
+            {
+                new { name = "SHA256SUMS.txt", size = 1, digest = (string?)null, browser_download_url = Url },
+                new
+                {
+                    name = name ?? (isBeta ? "BLRC-Launcher-BETA.exe" : "BLRC-Launcher.exe"),
+                    size = program.Length,
+                    digest = digest?.Length == 0 ? "sha256:" + Sha256Helper.ComputeHex(program) : digest,
+                    browser_download_url = $"{Url}/download/{version}"
+                }
+            }
+        };
     }
 
     private string FullPath(string path) => Path.Combine(_live, path.Replace('/', Path.DirectorySeparatorChar));

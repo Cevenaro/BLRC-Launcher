@@ -3,7 +3,7 @@
 #   1. a damaged download is refused and the old launcher stays,
 #   2. a new launcher that closes at once is rolled back,
 #   3. a good one replaces the old one and starts.
-# It builds its own launchers with a throwaway key and a server on this computer. Nothing is published.
+# It builds its own launchers and uses a server on this computer in place of GitHub. Nothing is published.
 param([Parameter(Mandatory)][string]$WorkDir, [int]$Port = 18080)
 
 Set-StrictMode -Version Latest
@@ -12,9 +12,8 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 
 $repo = Split-Path -Parent $PSScriptRoot
 $site = Join-Path $WorkDir 'site'
-$key = Join-Path $WorkDir 'launcher-key.json'
 $app = Join-Path $WorkDir 'app\BLRC-Launcher-BETA.exe'
-New-Item -ItemType Directory -Force -Path $site, (Split-Path $app) | Out-Null
+New-Item -ItemType Directory -Force -Path "$site\files", (Split-Path $app) | Out-Null
 
 function Invoke-Dotnet { dotnet @args; if ($LASTEXITCODE) { throw "dotnet $($args[0]) failed." } }
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw "FAILED: $Message" }; Write-Host "ok: $Message" }
@@ -68,20 +67,26 @@ function Close-Launcher {
     Wait-Until { Get-Launchers | ForEach-Object { $_.CloseMainWindow() | Out-Null }; -not (Get-Launchers) } 'the launcher to close' | Out-Null
 }
 
-function Publish-Launcher([string]$Exe, [string]$Version) {
-    Invoke-Dotnet run --project "$repo\src\BlrClientUpdate.Cli" -c Release -- launcher-release `
-        --exe $Exe --version $Version --channel beta --notes 'Self-update test' --out $site --key $key
+# Puts a launcher where GitHub would have it. With -Damaged the download no longer matches the release.
+function Publish-Launcher([string]$Exe, [string]$Version, [switch]$Damaged) {
+    Copy-Item -LiteralPath $Exe -Destination "$site\files\launcher.exe" -Force
+    $asset = @{
+        name = 'BLRC-Launcher-BETA.exe'; size = (Get-Item -LiteralPath $Exe).Length; digest = "sha256:$(Get-Hash $Exe)"
+        browser_download_url = "http://127.0.0.1:$Port/download/launcher.exe"
+    }
+    ConvertTo-Json -Depth 5 -InputObject @(@{ tag_name = "v$Version"; draft = $false; prerelease = $true; assets = @($asset) }) |
+        Set-Content -LiteralPath "$site\releases.json"
+    if ($Damaged) {
+        $stream = [IO.File]::OpenWrite("$site\files\launcher.exe"); $stream.WriteByte(0); $stream.Dispose()
+    }
 }
-
-Invoke-Dotnet run --project "$repo\src\BlrClientUpdate.Cli" -c Release -- keygen --out $key
-$publicKey = (Get-Content -LiteralPath $key -Raw | ConvertFrom-Json).public_key
 
 $builds = @{}
 foreach ($version in '90.0.0-beta.1', '90.0.0-beta.2') {
     $out = Join-Path $WorkDir "build-$version"
     Invoke-Dotnet publish "$repo\src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj" -c Release -r win-x64 --self-contained true `
         "-p:PublishSingleFile=true" "-p:IncludeNativeLibrariesForSelfExtract=true" "-p:IncludeAllContentForSelfExtract=true" `
-        "-p:DebugType=none" "-p:Version=$version" "-p:LauncherUpdateUrl=http://127.0.0.1:$Port" "-p:LauncherUpdateKey=$publicKey" -o $out
+        "-p:DebugType=none" "-p:Version=$version" "-p:LauncherReleasesUrl=http://127.0.0.1:$Port/releases.json" -o $out
     $builds[$version] = Join-Path $out 'BLRC Launcher.exe'
 }
 
@@ -103,13 +108,24 @@ Invoke-Dotnet publish "$stub\stub.csproj" -c Release -r win-x64 --self-contained
 
 Copy-Item -LiteralPath $builds['90.0.0-beta.1'] -Destination $app
 $oldHash = Get-Hash $app
-$server = Start-Process python -ArgumentList '-m', 'http.server', $Port, '--bind', '127.0.0.1', '--directory', "`"$site`"" -PassThru -WindowStyle Hidden
+# Redirects /download/ to /files/, because GitHub redirects its downloads too.
+@'
+import http.server, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args): super().__init__(*args, directory=sys.argv[2])
+    def do_GET(self):
+        if not self.path.startswith('/download/'): return super().do_GET()
+        self.send_response(302)
+        self.send_header('Location', self.path.replace('/download/', '/files/', 1))
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()
+'@ | Set-Content -LiteralPath "$WorkDir\server.py"
+$server = Start-Process python -ArgumentList "`"$WorkDir\server.py`"", $Port, "`"$site`"" -PassThru -WindowStyle Hidden
 
 try {
     # --- 1. Damaged download ---
-    Publish-Launcher $builds['90.0.0-beta.2'] '90.0.0-beta.2'
-    $file = Get-ChildItem -LiteralPath "$site\v1\files" | Select-Object -First 1
-    $stream = [IO.File]::OpenWrite($file.FullName); $stream.WriteByte(0); $stream.Dispose()
+    Publish-Launcher $builds['90.0.0-beta.2'] '90.0.0-beta.2' -Damaged
 
     Start-Process -FilePath $app
     $first = Wait-Until { Get-Launchers | Select-Object -First 1 } 'the launcher'

@@ -117,8 +117,6 @@ public sealed class ParsedCommandLine
         "--blr-ini",
         "--version",
         "--notes",
-        "--exe",
-        "--channel",
         "--home"
     };
 

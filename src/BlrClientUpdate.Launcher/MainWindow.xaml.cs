@@ -398,25 +398,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        try
+        _launcherRelease = await _launcherUpdateService.CheckAsync();
+        if (_launcherRelease is not null)
         {
-            _launcherRelease = await _launcherUpdateService.CheckAsync();
-            if (_launcherRelease is not null)
-            {
-                LauncherUpdateText.Text =
-                    $"Launcher {LauncherVersion.Parse(_launcherRelease.Version).DisplayText} is available " +
-                    $"({FileSizeFormatter.FormatBytes(_launcherRelease.Size)}). {_launcherRelease.Notes}";
-            }
-
-            LauncherUpdateButton.Visibility = Visibility.Visible;
-        }
-        catch (Exception ex) when (ex is ManifestVerificationException or InvalidOperationException)
-        {
-            _launcherRelease = null;
-            LauncherUpdateText.Text = $"A launcher update was refused: {ex.Message}";
-            LauncherUpdateButton.Visibility = Visibility.Collapsed;
-            LauncherUpdateBar.Visibility = Visibility.Visible;
-            return;
+            LauncherUpdateText.Text =
+                $"Launcher {_launcherRelease.Version.DisplayText} is available " +
+                $"({FileSizeFormatter.FormatBytes(_launcherRelease.Size)}).";
         }
 
         LauncherUpdateBar.Visibility = _launcherRelease is null ? Visibility.Collapsed : Visibility.Visible;
@@ -440,7 +427,7 @@ public partial class MainWindow : Window
         _isApplyingUpdate = true;
         RefreshActionStates();
 
-        string versionText = LauncherVersion.Parse(release.Version).DisplayText;
+        string versionText = release.Version.DisplayText;
         var progress = new Progress<double>(fraction =>
         {
             UpdateProgressBar.Value = fraction * 100.0;

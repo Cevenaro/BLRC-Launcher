@@ -15,16 +15,14 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Where the launcher gets its own updates, and the public key they must be signed with. This is not the key for
-       client releases. Without a key the launcher never updates itself. The self-update test overrides both. -->
+  <!-- Where the launcher finds its own updates: the releases of this repository. Empty switches self-updating off. The
+       self-update test replaces it. -->
   <PropertyGroup>
-    <LauncherUpdateUrl Condition="'$(LauncherUpdateUrl)' == ''">https://launcher-updates.blr-au.com</LauncherUpdateUrl>
-    <LauncherUpdateKey Condition="'$(LauncherUpdateKey)' == ''"></LauncherUpdateKey>
+    <LauncherReleasesUrl Condition="'$(LauncherReleasesUrl)' == ''">https://api.github.com/repos/Cevenaro/BLRC-Launcher/releases?per_page=50</LauncherReleasesUrl>
   </PropertyGroup>
 
   <ItemGroup>
-    <AssemblyMetadata Include="LauncherUpdateUrl" Value="$(LauncherUpdateUrl)" />
-    <AssemblyMetadata Include="LauncherUpdateKey" Value="$(LauncherUpdateKey)" />
+    <AssemblyMetadata Include="LauncherReleasesUrl" Value="$(LauncherReleasesUrl)" />
   </ItemGroup>
 
   <ItemGroup>
