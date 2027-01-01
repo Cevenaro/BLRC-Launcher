@@ -60,6 +60,7 @@ public partial class NodeView : UserControl
     private bool _changing;
     private bool _polling;
     private bool _ownerMade;
+    private bool _loginOnly;     // the node keeps its settings, only the owner is new
     private bool _onboardingDone;
 
     public NodeView()
@@ -259,7 +260,7 @@ public partial class NodeView : UserControl
         StartStopButton.Content = _state == NodeServiceState.Stopped ? "Start" : "Stop";
         StartStopButton.IsEnabled = !_changing && _state is NodeServiceState.Running or NodeServiceState.Stopped;
         RestartButton.IsEnabled = !_changing && running;
-        UninstallButton.IsEnabled = !_changing;
+        UninstallButton.IsEnabled = ResetLoginButton.IsEnabled = ClearSettingsButton.IsEnabled = !_changing;
 
         bool update = _package is not null && _node.InstalledVersion is { } installed && _package.Version > installed;
         UpdateNodeButton.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
@@ -482,6 +483,7 @@ public partial class NodeView : UserControl
         {
             WaitHeading.Text = string.Empty;
             _step = 1;
+            _loginOnly = _health?.Onboarded == true;
         }
 
         _ = Dispatcher.BeginInvoke(() =>
@@ -516,32 +518,85 @@ public partial class NodeView : UserControl
         InstallProgress.Value = value;
     }
 
-    private async void OnUninstallClick(object sender, RoutedEventArgs e)
+    private void OnUninstallClick(object sender, RoutedEventArgs e)
     {
-        MessageBoxResult answer = MessageBox.Show(
-            Window.GetWindow(this)!,
-            "Remove the Community Node and its server copy of the game? Your game itself stays as it is.\n\n" +
-            "Keep the node's owner login, settings and approval, so you can install it again later?",
-            BlrConstants.LauncherDisplayTitle,
-            MessageBoxButton.YesNoCancel,
-            MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Cancel)
-        {
-            return;
-        }
+        KeepSettingsCheckBox.IsChecked = false;
+        UninstallPanel.Visibility = Visibility.Visible;
+        UninstallPanel.UpdateLayout();
+        UninstallPanel.BringIntoView();
+    }
 
-        await ChangeAsync(() => NodeSetup.RunAsync(new NodeSetupRequest(Uninstall: true, DeleteData: answer == MessageBoxResult.No), null));
+    private void OnUninstallCancelClick(object sender, RoutedEventArgs e) => UninstallPanel.Visibility = Visibility.Collapsed;
+
+    private async void OnUninstallConfirmClick(object sender, RoutedEventArgs e)
+    {
+        bool clear = KeepSettingsCheckBox.IsChecked != true;
+        UninstallPanel.Visibility = Visibility.Collapsed;
+        await ChangeAsync(() => NodeSetup.RunAsync(new NodeSetupRequest(Uninstall: true, DeleteData: clear), null));
         if (_state == NodeServiceState.NotInstalled)
         {
-            _install = null;
-            _ownerMade = _onboardingDone = false;
-            if (answer == MessageBoxResult.No)
+            ForgetSetup();
+            if (clear)
             {
                 _setupCodeFile.Delete();
             }
 
             ShowPage();
         }
+    }
+
+    private async void OnResetLoginClick(object sender, RoutedEventArgs e) => await ResetAsync(
+        NodeReset.Login,
+        "Make a new owner login for the node?\n\nIts settings, game servers and approval stay. The game servers restart.");
+
+    private async void OnClearSettingsClick(object sender, RoutedEventArgs e) => await ResetAsync(
+        NodeReset.Everything,
+        "Clear the node's login, settings, game servers and approval?\n\n" +
+        "You set it up again, and Main Server has to approve it again. Maps stay. This can't be undone.");
+
+    private async Task ResetAsync(NodeReset reset, string question)
+    {
+        if (MessageBox.Show(
+                Window.GetWindow(this)!, question, BlrConstants.LauncherDisplayTitle, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
+            != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        bool done = false;
+        await ChangeAsync(async () =>
+        {
+            await NodeSetup.RunAsync(
+                new NodeSetupRequest(
+                    Uninstall: false, MainServer: MainAddress(_getServer().Host), SetupCode: NewSetupCode(), UserSid: NodeSetup.CurrentUserSid, Reset: reset),
+                null);
+            done = true;
+        });
+        if (done)
+        {
+            ForgetSetup();
+            StartOwnerStep(loginOnly: reset == NodeReset.Login);
+        }
+    }
+
+    /// <summary>What was typed in an earlier setup belongs to a login that is gone.</summary>
+    private void ForgetSetup()
+    {
+        _install = null;
+        _ownerMade = _onboardingDone = _loginOnly = false;
+        UsernameBox.Clear();
+        PasswordInput.Clear();
+        ConfirmInput.Clear();
+        NodeNameBox.Clear();
+    }
+
+    private void StartOwnerStep(bool loginOnly)
+    {
+        _loginOnly = loginOnly;
+        _step = 1;
+        ShowProgress("The node is running", "It starts with Windows from now on.", 100);
+        ShowStep();
+        ShowPage();
     }
 
     // --- The running node -------------------------------------------------------------------------------------------
@@ -552,10 +607,8 @@ public partial class NodeView : UserControl
         {
             if (ReadSetupCode() is not null)
             {
-                _step = 1;
-                ShowProgress("The node is running", "It starts with Windows from now on.", 100);
-                ShowStep();
-                ShowPage();
+                // An approved node has its name and settings, so only the login is missing.
+                StartOwnerStep(loginOnly: _health.Onboarded);
             }
             else
             {
@@ -628,7 +681,8 @@ public partial class NodeView : UserControl
     private void ShowStep()
     {
         bool steps = _step > 0;
-        StepList.Visibility = SetupButtons.Visibility = steps ? Visibility.Visible : Visibility.Collapsed;
+        SetupButtons.Visibility = steps ? Visibility.Visible : Visibility.Collapsed;
+        StepList.Visibility = steps && !_loginOnly ? Visibility.Visible : Visibility.Collapsed;
         WaitStep.Visibility = steps ? Visibility.Collapsed : Visibility.Visible;
         OwnerStep.Visibility = _step == 1 ? Visibility.Visible : Visibility.Collapsed;
         DetailsStep.Visibility = _step == 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -671,6 +725,12 @@ public partial class NodeView : UserControl
                     return;
                 }
 
+                if (_loginOnly)
+                {
+                    await CreateLoginAsync();
+                    return;
+                }
+
                 if (NodeNameBox.Text.Length == 0)
                 {
                     NodeNameBox.Text = $"{UsernameBox.Text.Trim()}'s Node";
@@ -702,6 +762,31 @@ public partial class NodeView : UserControl
             case 3:
                 StartFinish();
                 break;
+        }
+    }
+
+    private async Task CreateLoginAsync()
+    {
+        SetupProblem.Text = string.Empty;
+        NextButton.IsEnabled = false;
+        try
+        {
+            using var client = new NodePanelClient(_node.Page ?? throw new NodePanelException("The node is not installed."));
+            await client.CreateOwnerAsync(ReadSetupCode() ?? string.Empty, UsernameBox.Text.Trim(), PasswordInput.Password, _closed);
+            _setupCodeFile.Delete();
+            ForgetSetup();
+            _step = 0;
+            ShowPage();
+            await PollAsync();
+        }
+        catch (NodePanelException ex)
+        {
+            SetupProblem.Text = ex.Message;
+            NextButton.IsEnabled = true;
+        }
+        catch (OperationCanceledException)
+        {
+            // The launcher is closing.
         }
     }
 

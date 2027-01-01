@@ -134,7 +134,8 @@ The **Community Node** tab installs the [BLRC Community Node](https://github.com
 - **Ports:** by default the host forwards UDP 7777 to 7790 and UDP 8999 in the router. The browser app is only reachable on the PC itself.
 - **NAT traversal:** the host can choose it instead, in the first setup or later with the node's owner login. Players then connect through their own launcher, like in a match hosted by a player, so they need it open. It needs node v1.11 and a Main Server that supports it. Some strict routers and mobile networks can't connect, because there is no relay.
 - **Custom maps:** the node finds map packs by itself. The tab offers to copy the ones that are in the player's game but not in the node.
-- **Uninstall** removes the service, the program and the server files, and keeps the login and settings if the player wants.
+- **Uninstall** removes the service, the program, the server files, the login and the settings. A checkbox keeps the login, settings and approval.
+- **Start over:** **Reset login** makes a new owner login and keeps the rest. **Clear settings** goes back to the first setup, with a new key that Main Server has to approve.
 
 ---
 

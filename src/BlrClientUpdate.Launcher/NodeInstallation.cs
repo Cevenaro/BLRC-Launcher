@@ -98,6 +98,28 @@ public sealed class NodeInstallation
         }
     }
 
+    /// <summary>Needs administrator rights and a stopped service. The names are the ones in <c>blr_node</c>.</summary>
+    internal void DeleteSettings(NodeReset reset)
+    {
+        string data = Path.Combine(Home, "data");
+        if (reset == NodeReset.Login)
+        {
+            if (Directory.Exists(data))
+            {
+                File.Delete(Path.Combine(data, "panel.json"));
+            }
+        }
+        else if (reset == NodeReset.Everything)
+        {
+            if (Directory.Exists(data))
+            {
+                Directory.Delete(data, recursive: true);
+            }
+
+            File.Delete(Path.Combine(Home, "config.toml"));
+        }
+    }
+
     /// <summary>The installer lets the person who installed the node do this without administrator rights.</summary>
     public static Task StartAsync() => Task.Run(static () =>
     {

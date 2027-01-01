@@ -11,6 +11,18 @@ using System.Text.Json.Serialization;
 
 namespace BlrClientUpdate.Launcher;
 
+/// <summary>What a player can clear without installing the node again.</summary>
+public enum NodeReset
+{
+    None,
+
+    /// <summary>The owner login only.</summary>
+    Login,
+
+    /// <summary>The login, the settings, the game servers, and the key that Main Server approved.</summary>
+    Everything
+}
+
 /// <summary>What the window asks the administrator part to do.</summary>
 public sealed record NodeSetupRequest(
     bool Uninstall,
@@ -20,7 +32,8 @@ public sealed record NodeSetupRequest(
     string MainServer = "",
     string SetupCode = "",
     string UserSid = "",
-    bool DeleteData = false);
+    bool DeleteData = false,
+    NodeReset Reset = NodeReset.None);
 
 /// <summary>One line from the administrator part, or from <c>python -m blr_node service</c>, which it passes on.</summary>
 public sealed record NodeSetupEvent(
@@ -168,6 +181,10 @@ public static class NodeSetup
             {
                 await UninstallAsync(node, request.DeleteData, Report);
             }
+            else if (request.Reset != NodeReset.None)
+            {
+                await ResetAsync(node, request, Report);
+            }
             else
             {
                 await InstallAsync(node, request, Report);
@@ -231,6 +248,26 @@ public static class NodeSetup
         }
 
         await TryAsync(() => Task.Run(() => DeleteFolder(previous)));
+    }
+
+    /// <summary>
+    /// Deletes the files, then lets the node's own installer put the rest right. Without <c>--source</c> that keeps the
+    /// server copy of the game. Works with every version of the node that runs as a service.
+    /// </summary>
+    private static async Task ResetAsync(NodeInstallation node, NodeSetupRequest request, Action<NodeSetupEvent> report)
+    {
+        report(new NodeSetupEvent("service"));
+        if (node.State is not (NodeServiceState.NotInstalled or NodeServiceState.Stopped))
+        {
+            await NodeInstallation.StopAsync();
+        }
+
+        node.DeleteSettings(request.Reset);
+        await RunNodeAsync(
+            node,
+            ["install", "--main", request.MainServer, "--user-sid", request.UserSid, "--setup-code-stdin"],
+            request.SetupCode,
+            report);
     }
 
     private static async Task UninstallAsync(NodeInstallation node, bool deleteData, Action<NodeSetupEvent> report)
