@@ -48,6 +48,30 @@ public sealed class LocalMainTests : IDisposable
     }
 
     [Fact]
+    public async Task Stop_EndsTheServerThatThisLauncherStarted()
+    {
+        if (typeof(LocalMain).Assembly.GetManifestResourceStream("local-main.zip") is null)
+        {
+            return;     // built without local-main/package.py
+        }
+
+        var local = new LocalMain(_dir);
+        Assert.Null(await local.FindAsync("127.0.0.1"));
+        local.Stop();       // nothing runs yet
+
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.Equal(LocalMain.GameHost, await local.StartAsync("127.0.0.1"));
+            Assert.True(local.CanStop);
+            Assert.Equal(LocalMain.GameHost, await new LocalMain(_dir).FindAsync("127.0.0.1"));
+
+            local.Stop();
+            Assert.False(local.CanStop);
+            Assert.Null(await local.FindAsync("127.0.0.1"));
+        }
+    }
+
+    [Fact]
     public void LaunchArguments_LoadCopiedMapsOnLocalhostOnly()
     {
         static string Arguments(bool localMaps) => GameLauncher.BuildLaunchArguments(

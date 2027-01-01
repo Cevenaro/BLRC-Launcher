@@ -311,8 +311,26 @@
                                     <Button x:Name="StartStopButton" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnStartStopClick" />
                                     <Button x:Name="UninstallButton" Content="Uninstall" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnUninstallClick" />
                                 </WrapPanel>
+                                <StackPanel x:Name="UninstallPanel" Margin="0,2,0,10" Visibility="Collapsed">
+                                    <TextBlock Text="Remove the node, its settings and its server copy of the game? Your game itself stays as it is." Style="{StaticResource BodyText}" />
+                                    <CheckBox x:Name="KeepSettingsCheckBox" Content="Keep its login, settings and approval" Style="{StaticResource DarkCheckBox}" Margin="0,8,0,10" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Uninstall" Style="{StaticResource AccentButton}" Margin="0,0,8,0" Click="OnUninstallConfirmClick" />
+                                        <Button Content="Cancel" Style="{StaticResource DarkButton}" Click="OnUninstallCancelClick" />
+                                    </StackPanel>
+                                </StackPanel>
                                 <TextBlock x:Name="ServiceProblem" Style="{StaticResource HintText}" FontSize="13" Foreground="#FF9C8F" />
                                 <Button x:Name="UpdateNodeButton" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Visibility="Collapsed" Click="OnUpdateNodeClick" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Start over" Style="{StaticResource SubHeading}" Margin="0,16,0,8" />
+                        <Border Style="{StaticResource Rule}">
+                            <StackPanel>
+                                <TextBlock Text="Is the login refused or lost? Make a new one. Clear settings goes back to the first setup." Style="{StaticResource BodyText}" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button x:Name="ResetLoginButton" Content="Reset login" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnResetLoginClick" />
+                                    <Button x:Name="ClearSettingsButton" Content="Clear settings" Style="{StaticResource DarkButton}" Margin="0,0,8,8" Click="OnClearSettingsClick" />
+                                </WrapPanel>
                             </StackPanel>
                         </Border>
                         <TextBlock Text="Maps, servers and settings" Style="{StaticResource SubHeading}" Margin="0,16,0,8" />

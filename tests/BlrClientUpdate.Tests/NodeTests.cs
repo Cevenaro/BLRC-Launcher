@@ -317,6 +317,33 @@ public sealed class NodeTests : IDisposable
         }
     };
 
+    [Theory]
+    [InlineData(NodeReset.Login, "config.toml", "data/node.key")]
+    [InlineData(NodeReset.Everything)]
+    public void Reset_DeletesTheLoginOrAllSettingsAndKeepsTheGame(NodeReset reset, params string[] kept)
+    {
+        string home = Directory.CreateTempSubdirectory("blr-node-reset-").FullName;
+        try
+        {
+            string[] files = ["config.toml", "data/node.key", "data/panel.json", "client/BLR.exe", "package/VERSION"];
+            foreach (string file in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(home, file))!);
+                File.WriteAllText(Path.Combine(home, file), "x");
+            }
+
+            var node = new NodeInstallation(home);
+            node.DeleteSettings(reset);
+            node.DeleteSettings(reset);     // also when they are gone
+
+            Assert.Equal(kept.Concat(["client/BLR.exe", "package/VERSION"]), files.Where(f => File.Exists(Path.Combine(home, f))));
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
     /// <summary>Plays the administrator part: reads the request, sends the lines and closes.</summary>
     private static async Task<NodeSetupRequest> TalkAsync(List<NodeSetupEvent> steps, params string[] answers)
     {

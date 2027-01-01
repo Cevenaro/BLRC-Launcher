@@ -54,6 +54,8 @@ public partial class MainWindow : Window
     private bool _isLaunching;
     private bool _isGameRunning;
     private bool _isStoppingHostedServer;
+    private bool _isSwitchingServices;
+    private bool _servicesRun;      // a Main Server answers on this PC, ours or another one
     private bool _isShutdownInProgress;
     private bool _forceClosing;
     private bool _suppressServerSelectionChanged;
@@ -97,7 +99,7 @@ public partial class MainWindow : Window
         ServersPage.Saved += OnServersSaved;
         UpdateAddressPage.Saved += OnUpdateAddressSaved;
         NodePage.StateChanged += (_, _) => ShowNodeState();
-        NodePage.Initialize(() => _isStockExeVerified ? _settings.Install : string.Empty, GetSelectedServer, _closed.Token);
+        NodePage.Initialize(() => _isStockExeVerified ? _settings.Install : string.Empty, GetSelectedServer, StartServicesAsync, _closed.Token);
         SetP2pBadge("standby", BadgeStyle.Neutral);
         ApplyInitialSettingsToUi();
         ShowNodeState();
@@ -137,6 +139,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!_forceClosing && _isGameRunning && _localMain.CanStop && LocalMain.IsLocal(GetSelectedServer().Host) &&
+            MessageBox.Show(
+                this,
+                "You are still playing on Localhost, are you sure you want to close?\n\nClosing the launcher stops the local server.",
+                BlrConstants.LauncherDisplayTitle,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         if (!_forceClosing && !NodePage.ConfirmClose())
         {
             e.Cancel = true;
@@ -149,6 +164,7 @@ public partial class MainWindow : Window
         _gameWatchCts?.Cancel();
         _closed.Cancel();
         TeardownP2pSessionSync();
+        _localMain.Stop();
         _patchService.Dispose();
         _community.Dispose();
         _launcherUpdateService.Dispose();
@@ -283,8 +299,11 @@ public partial class MainWindow : Window
     private void ShowCommunityMember()
     {
         CommunityMember? member = _community.Member;
+        string server = GetSelectedServer().Host;
         SignInText.Text = member switch
         {
+            _ when LocalMain.IsLocal(server) => "Only on this PC, without an account. PLAY starts the server, then log in with any name and password.",
+            _ when !CommunityService.IsGameServer(server) => "Press PLAY and sign in inside the game.",
             null => "Log in with your browser to go straight into the game, or press PLAY and sign in inside the game.",
             { Linked: false } => $"Logged in as {member.Name}. Link your game account to go straight into the game.",
             _ when !GameLauncher.CanSkipLoginScreen(_settings.Install) =>
@@ -306,8 +325,7 @@ public partial class MainWindow : Window
     /// <summary>Returns whether the game can log in by itself on this server.</summary>
     private async Task<bool> PrepareGameLoginAsync(string serverHost)
     {
-        (string host, _) = GameLauncher.SplitHostPort(serverHost);
-        if (!host.Equals(CommunityService.GameServerHost, StringComparison.OrdinalIgnoreCase) ||
+        if (!CommunityService.IsGameServer(serverHost) ||
             !GameLauncher.HasProxyDll(_settings.Install))
         {
             return false;
@@ -882,12 +900,22 @@ public partial class MainWindow : Window
 
         ServerEntry target = GetSelectedServer();
         (_, int port) = GameLauncher.SplitHostPort(target.Host);
-        SetServerReachabilityBadge(LocalMain.IsLocal(target.Host) ? "Starting" : "Checking", BadgeStyle.Neutral);
+        bool local = LocalMain.IsLocal(target.Host);
+        ShowCommunityMember();
+        RefreshServiceButtons();
+        SetServerReachabilityBadge("Checking", BadgeStyle.Neutral);
         PlayersOnlineBox.Visibility = Visibility.Collapsed;
 
         try
         {
-            string gameHost = await GetGameHostAsync(target, ct);
+            string? gameHost = local ? await _localMain.FindAsync(target.Host, ct) : target.Host;
+            ct.ThrowIfCancellationRequested();
+            if (gameHost is null)
+            {
+                ShowServicesStopped();
+                return;
+            }
+
             bool online = await GameLauncher.CheckServerOnlineAsync(
                 gameHost,
                 TimeSpan.FromSeconds(2),
@@ -898,6 +926,8 @@ public partial class MainWindow : Window
                 return;
             }
 
+            _servicesRun = local && online;
+            RefreshServiceButtons();
             SetServerReachabilityBadge(
                 online && gameHost == LocalMain.GameHost ? "Online, any name and password works"
                     : online ? "Online" : $"Offline (port {port} does not answer)",
@@ -910,22 +940,90 @@ public partial class MainWindow : Window
                 PlayersOnlineText.Text = players is { } count ? PlayersOnline.Describe(count) : string.Empty;
                 PlayersOnlineBox.Visibility = players is null ? Visibility.Collapsed : Visibility.Visible;
                 await Task.Delay(PlayersOnlineInterval, ct);
+                if (local && await _localMain.FindAsync(target.Host, ct) is null)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    ShowServicesStopped();
+                    return;
+                }
             }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
             // Superseded by newer server selection, or the window is closing.
         }
+    }
+
+    private void ShowServicesStopped()
+    {
+        _servicesRun = false;
+        RefreshServiceButtons();
+        PlayersOnlineBox.Visibility = Visibility.Collapsed;
+        SetServerReachabilityBadge("Stopped. PLAY starts it", BadgeStyle.Neutral);
+    }
+
+    private void RefreshServiceButtons()
+    {
+        LocalServicesRow.Visibility = LocalMain.IsLocal(GetSelectedServer().Host) ? Visibility.Visible : Visibility.Collapsed;
+        StartServicesButton.IsEnabled = !_servicesRun && !_isSwitchingServices && !_isLaunching;
+        StopServicesButton.IsEnabled =
+            _localMain.CanStop && !_isSwitchingServices && !_isLaunching && !_isGameRunning && !HasActiveHostedServer;
+    }
+
+    private async void OnStartServicesClick(object sender, RoutedEventArgs e) => await StartServicesAsync();
+
+    private async Task StartServicesAsync()
+    {
+        try
+        {
+            await GetGameHostAsync(GetSelectedServer());
+        }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or IOException or UnauthorizedAccessException)
         {
-            SetServerReachabilityBadge("Could not start", BadgeStyle.Error);
             StatusTextBlock.Text = ex.Message;
         }
     }
 
     /// <summary>The address for the game. On Localhost this starts the local Main Server when none runs.</summary>
-    private async Task<string> GetGameHostAsync(ServerEntry server, CancellationToken ct = default) =>
-        LocalMain.IsLocal(server.Host) ? await _localMain.StartAsync(server.Host, ct) : server.Host;
+    private async Task<string> GetGameHostAsync(ServerEntry server)
+    {
+        if (!LocalMain.IsLocal(server.Host))
+        {
+            return server.Host;
+        }
+
+        _serverProbeCts?.Cancel();
+        _isSwitchingServices = true;
+        RefreshServiceButtons();
+        SetServerReachabilityBadge("Starting", BadgeStyle.Neutral);
+        try
+        {
+            string gameHost = await _localMain.StartAsync(server.Host);
+            _ = ProbeSelectedServerAsync();
+            return gameHost;
+        }
+        catch
+        {
+            _servicesRun = false;
+            SetServerReachabilityBadge("Could not start", BadgeStyle.Error);
+            throw;
+        }
+        finally
+        {
+            _isSwitchingServices = false;
+            RefreshServiceButtons();
+        }
+    }
+
+    private async void OnStopServicesClick(object sender, RoutedEventArgs e)
+    {
+        _isSwitchingServices = true;
+        RefreshServiceButtons();
+        SetServerReachabilityBadge("Stopping", BadgeStyle.Neutral);
+        await Task.Run(_localMain.Stop);
+        _isSwitchingServices = false;
+        _ = ProbeSelectedServerAsync();
+    }
 
     private void OnServersSaved(object? sender, EventArgs e)
     {
@@ -1483,6 +1581,7 @@ public partial class MainWindow : Window
             patchWaits ? "Update available" :
             "Ready to play";
         NodePage.RefreshRequirements();
+        RefreshServiceButtons();
 
         BackToLiveButton.IsEnabled = CheckButton.IsEnabled;
         LauncherUpdateButton.IsEnabled = !_isVerifyingExe && !busyWithInstallOrServer;

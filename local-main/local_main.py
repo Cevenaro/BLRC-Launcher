@@ -2,12 +2,11 @@
 
     python local_main.py <data folder>
 
-The launcher starts it and keeps its standard input open. When the launcher closes, it stops once nobody plays on it.
+The launcher starts it and keeps its standard input open. It stops when that closes, so also when the launcher is gone.
 """
 import asyncio
 import os
 import sys
-import time
 from pathlib import Path
 
 from blr import app, config, passwords
@@ -70,22 +69,12 @@ class LocalNodes(api.NodeService):
         return await super()._upsert(link, raw)
 
 
-class Sessions(app.SessionRegistry):
-    current: "Sessions | None" = None
-
-    def __init__(self) -> None:
-        super().__init__()
-        Sessions.current = self
-
-
 class Commands:
     """Takes the place of the console: the only command is `quit`."""
 
     def __iter__(self):
         while os.read(0, 4096):
             pass
-        while Sessions.current:
-            time.sleep(1)
         yield "quit"
 
 
@@ -98,7 +87,7 @@ def main() -> None:
     config.load = lambda path: local_config(data)
     passwords.hash_password_async, passwords.verify_async = no_password, any_password
     app.create_storage = lambda cfg: LocalStore(cfg.resolve(cfg.database.json_path))
-    app.NodeService, app.SessionRegistry = LocalNodes, Sessions
+    app.NodeService = LocalNodes
     sys.stdin = Commands()
     # Windows does not delete a file that is open, which tells the launcher whose Main Server answers.
     with (data / "running.lock").open("w"):
