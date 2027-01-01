@@ -52,6 +52,16 @@ function Find-Element([int]$ProcessId, [string]$Property, [string]$Value) {
     }
 }
 
+# The OK button of a message box. "Name" alone also finds its text on some Windows versions.
+function Find-Ok([int]$ProcessId) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $wanted = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, $ProcessId),
+        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'OK'),
+        [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))
+    $automation::RootElement.FindFirst('Descendants', $wanted)
+}
+
 function Invoke-Button($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
@@ -103,8 +113,13 @@ try {
     $first = Wait-Until { Get-Launchers | Select-Object -First 1 } 'the launcher'
     $button = Wait-Until { Find-Element $first.Id AutomationId LauncherUpdateButton } 'the launcher update button'
     Save-Screenshot '1-update-offered'
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $first.Id).MainWindowHandle).Current.BoundingRectangle
+    foreach ($id in 'LauncherTitleText', 'BackToLiveButton', 'LauncherUpdateButton', 'LocateButton', 'FilesDataGrid', 'PlayButton') {
+        $box = (Find-Element $first.Id AutomationId $id).Current.BoundingRectangle
+        Assert ($box.Height -gt 15 -and $window.Contains($box)) "$id is fully visible ($box)"
+    }
     Invoke-Button $button
-    $ok = Wait-Until { Find-Element $first.Id Name OK } 'the message about the damaged download'
+    $ok = Wait-Until { Find-Ok $first.Id } 'the message about the damaged download'
     Save-Screenshot '2-damaged-download-refused'
     Assert ((Get-Hash $app) -eq $oldHash) 'a damaged download does not replace the launcher'
     Invoke-Button $ok
@@ -116,7 +131,7 @@ try {
     Start-Process -FilePath $app
     $first = Wait-Until { Get-Launchers | Select-Object -First 1 } 'the launcher'
     Invoke-Button (Wait-Until { Find-Element $first.Id AutomationId LauncherUpdateButton } 'the launcher update button')
-    $ok = Wait-Until { Find-Element $first.Id Name OK } 'the message about the new launcher that closed'
+    $ok = Wait-Until { Find-Ok $first.Id } 'the message about the new launcher that closed'
     Save-Screenshot '3-broken-launcher-rolled-back'
     Assert ((Get-Hash $app) -eq $oldHash) 'the old launcher is back after the new one closed at once'
     Invoke-Button $ok
