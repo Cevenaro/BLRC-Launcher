@@ -63,6 +63,11 @@ function Invoke-Button($Element) {
     $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
+# Asks again until it is gone, because the window ignores this while a message box is still closing.
+function Close-Launcher {
+    Wait-Until { Get-Launchers | ForEach-Object { $_.CloseMainWindow() | Out-Null }; -not (Get-Launchers) } 'the launcher to close' | Out-Null
+}
+
 function Publish-Launcher([string]$Exe, [string]$Version) {
     Invoke-Dotnet run --project "$repo\src\BlrClientUpdate.Cli" -c Release -- launcher-release `
         --exe $Exe --version $Version --channel beta --notes 'Self-update test' --out $site --key $key
@@ -123,8 +128,7 @@ try {
 
     # --- 2. New launcher that closes at once ---
     Publish-Launcher "$stub\out\stub.exe" '90.0.0-beta.2'
-    $first.CloseMainWindow() | Out-Null
-    Wait-Until { -not (Get-Launchers) } 'the launcher to close' | Out-Null
+    Close-Launcher
     Start-Process -FilePath $app
     $first = Wait-Until { Get-Launchers | Select-Object -First 1 } 'the launcher'
     Invoke-Button (Wait-Until { Find-Element $first.Id AutomationId LauncherUpdateButton } 'the launcher update button')
@@ -132,8 +136,7 @@ try {
     Save-Screenshot '3-broken-launcher-rolled-back'
     Assert ((Get-Hash $app) -eq $oldHash) 'the old launcher is back after the new one closed at once'
     Close-MessageBox $ok
-    $first.CloseMainWindow() | Out-Null
-    Wait-Until { -not (Get-Launchers) } 'the launcher to close' | Out-Null
+    Close-Launcher
 
     # --- 3. Good update ---
     Publish-Launcher $builds['90.0.0-beta.2'] '90.0.0-beta.2'
