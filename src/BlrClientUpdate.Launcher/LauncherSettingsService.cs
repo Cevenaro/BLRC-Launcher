@@ -50,6 +50,10 @@ public sealed class LauncherSettings
     [JsonPropertyName("publisher_key")]
     public string PublisherKey { get; set; } = string.Empty;
 
+    /// <summary>Public key that must sign map mods, or empty for the default ones. For test servers.</summary>
+    [JsonPropertyName("map_key")]
+    public string MapKey { get; set; } = string.Empty;
+
     [JsonPropertyName("installed_release")]
     public string InstalledRelease { get; set; } = string.Empty;
 
@@ -82,6 +86,10 @@ public sealed class LauncherSettings
         string.IsNullOrWhiteSpace(PublisherKey)
             ? LauncherSettingsService.DefaultPublisherPublicKey
             : PublisherKey.Trim();
+
+    [JsonIgnore]
+    public IReadOnlyCollection<string> EffectiveMapKeys =>
+        string.IsNullOrWhiteSpace(MapKey) ? LauncherSettingsService.DefaultMapPublicKeys : [MapKey.Trim()];
 }
 
 /// <summary>
@@ -115,6 +123,15 @@ public sealed class LauncherSettingsService
     /// Expected SHA-256 prefix fingerprint of <see cref="DefaultPublisherPublicKey"/>.
     /// </summary>
     public const string DefaultPublisherKeyFingerprint = "9ded:5678:4082:b209:7b18:ed58:9733:bcef";
+
+    /// <summary>
+    /// Pinned Ed25519 public keys of map mods. The key of the game updates is not one of them, because maps are signed
+    /// automatically when a moderator approves them. The main server and the nodes have the same keys.
+    /// </summary>
+    public static IReadOnlyCollection<string> DefaultMapPublicKeys { get; } =
+    [
+        "ArfPkAgsocuZiUiEdh7nWTwyhbwhlkjuWBpEQAHFafQ=" // b941:a0e2:0e5e:1580:a871:eddc:947a:b24b, for signing by hand
+    ];
 
     /// <summary>Default UE3 launch option flags.</summary>
     public const string DefaultLaunchArgs = "-windowed";

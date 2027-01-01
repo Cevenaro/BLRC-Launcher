@@ -86,11 +86,20 @@ Create an R2 API token with write access to this bucket only, and set it in the 
 ```bash
 export BLR_CU_R2_URL="https://<account id>.r2.cloudflarestorage.com/<bucket>"
 export BLR_CU_R2_KEY_ID="<access key id>" BLR_CU_R2_SECRET="<secret access key>"
-dotnet run --project src/BlrClientUpdate.Cli -- mod-push --folder ./CrossroadsDLC --id crossroads --name Crossroads --version 1.0.0 --author "<player name>"
+dotnet run --project src/BlrClientUpdate.Cli -- mod-push --folder ./CrossroadsDLC --id crossroads --name Crossroads --version 1.0.0 --author "<player name>" --key <map key file>
 ```
 
 Then run `tools/admin.py mod-add crossroads.signed.json <login of the author>` on the main server. The main server, the
-nodes and the launcher accept a mod only with a signature of the pinned publisher key, and check the SHA-256 of every file.
+nodes and the launcher accept a mod only with a signature of a pinned map key, and check the SHA-256 of every file. The map key is not the
+publisher key of the game updates. Make one with `keygen --out <map key file>`, then put its public key into
+`DefaultMapPublicKeys` (`LauncherSettingsService.cs`), `[mods] publisher_keys` of the main server and the nodes' config.
+
+- `--zip <file>` takes the .zip file of one map instead of a folder. Files that do not belong to a map are left out.
+- `--check` only checks the map. It needs no key and uploads nothing.
+- Exit code 1: the map or its details are refused, and the error says why. Exit code 2: anything else, such as the key or R2.
+
+For a server without .NET, build one file:
+`dotnet publish src/BlrClientUpdate.Cli -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o out`
 
 ---
 

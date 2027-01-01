@@ -118,7 +118,7 @@ public sealed class ModTests : IDisposable
             mods = mods.Select(static m => new { number = 1, status = m.Status, signed_mod = m.Signed.Text, signature = m.Signed.Signature })
         }, ProtocolJson.Options);
 
-    private ModService Service() => new(Path.Combine(_root, "game"), _url.Replace("http", "ws") + "helper", Key.PublicKey);
+    private ModService Service() => new(Path.Combine(_root, "game"), _url.Replace("http", "ws") + "helper", [Key.PublicKey]);
 
     private string Installed(string file) => Path.Combine(_root, "game", "Mods", "crossroads", "files", file);
 
@@ -148,6 +148,52 @@ public sealed class ModTests : IDisposable
         (exit, output, _) = await PushAsync(folder, "other");
         Assert.Equal(1, exit);
         Assert.Contains("must contain the name of the map", output);
+    }
+
+    [Fact]
+    public async Task Push_takes_the_zip_of_the_website_and_tells_a_refused_map_from_trouble()
+    {
+        string folder = Bake("Crossroads", "bake"), zip = Path.Combine(_root, "upload.zip"), keyPath = Path.Combine(_root, "key.json");
+        Ed25519Signing.SaveKeyFile(keyPath, Key);
+        ZipFile.CreateFromDirectory(folder, zip, CompressionLevel.Fastest, includeBaseDirectory: true);
+        async Task<(int Exit, string Error)> Run(string source, string path, string version, params string[] more)
+        {
+            using var error = new StringWriter();
+            int exit = await CliApp.RunAsync(
+                ["mod-push", source, path, "--id", "crossroads", "--name", "Crossroads", "--version", version, "--author", "alice", "--out", Path.Combine(_root, "zip.signed.json"), .. more],
+                TextWriter.Null, error, httpClient: null,
+                name => name switch { "BLR_CU_R2_URL" => _url + "bucket", "BLR_CU_R2_KEY_ID" => "id", "BLR_CU_R2_SECRET" => "secret", _ => null });
+            return (exit, error.ToString());
+        }
+
+        Assert.Equal((0, ""), await Run("--zip", zip, "1.0.0", "--check"));
+        Assert.Empty(_bucket);
+        (int exit, string error) = await Run("--zip", zip, "1.0.0");
+        Assert.Equal(2, exit);
+        Assert.Contains("BLR_CU_MAP_KEY_PATH", error);
+        Assert.Equal((0, ""), await Run("--zip", zip, "1.0.0", "--key", keyPath));
+        SignedMod fromZip = JsonSerializer.Deserialize<SignedMod>(File.ReadAllText(Path.Combine(_root, "zip.signed.json")), ProtocolJson.Options)!;
+        Assert.Equal((await PushAsync(folder, "crossroads")).Signed!.Verify([Key.PublicKey]).Files, fromZip.Verify([Key.PublicKey]).Files);
+
+        Assert.Equal(1, (await Run("--zip", zip, "one point zero", "--check")).Exit);
+        File.WriteAllText(zip, "not a zip");
+        Assert.Equal(1, (await Run("--zip", zip, "1.0.0", "--check")).Exit);
+        Assert.Equal(2, (await Run("--zip", zip + "x", "1.0.0", "--check")).Exit);
+        Assert.Equal(2, (await Run("--zip", zip, "1.0.0", "--folder", folder, "--check")).Exit);
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetTempPath(), "blr-cu-*"));
+    }
+
+    [Fact]
+    public async Task An_approved_map_cannot_replace_a_file_of_the_game()
+    {
+        List(((await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!, "approved"));
+        string packages = Path.Combine(_root, "game", "FoxGame", "CookedPCConsole");
+        Directory.CreateDirectory(packages);
+        File.WriteAllText(Path.Combine(packages, "crossroads.upk"), "stock");
+        ModService service = Service();
+        await service.RefreshAsync();
+        Assert.Contains("name of a game file", (await Assert.ThrowsAsync<ManifestVerificationException>(() => service.InstallAsync("crossroads"))).Message);
+        Assert.False(File.Exists(Installed("Crossroads.upk")));
     }
 
     [Fact]

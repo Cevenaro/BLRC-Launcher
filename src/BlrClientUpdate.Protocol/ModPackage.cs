@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 
 namespace BlrClientUpdate.Protocol;
@@ -14,6 +15,7 @@ public sealed record ModPackageFile(ModFile File, string? SourcePath, byte[]? Co
 public sealed record ModPackage(ModDescriptor Mod, IReadOnlyList<ModPackageFile> Files)
 {
     private const string MapSection = "FoxDataProvider_MapInfo";
+    private const long MaxUnpackedBytes = 2L * 1024 * 1024 * 1024;
 
     private static readonly HashSet<string> MapKeys = new(StringComparer.Ordinal)
     {
@@ -60,6 +62,49 @@ public sealed record ModPackage(ModDescriptor Mod, IReadOnlyList<ModPackageFile>
             [.. files.Select(static f => f.File)]);
         ModRules.Check(mod);
         return new ModPackage(mod, files);
+    }
+
+    /// <summary>Unpacks the .zip file of one map: only the map files that are in the folder of <c>FoxMapInfo.ini</c>.</summary>
+    public static async Task UnpackAsync(string path, string folder, CancellationToken ct)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        ZipArchiveEntry[] lists = [.. zip.Entries.Where(static e => e.Name.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase))];
+        if (lists.Length != 1)
+        {
+            throw new InvalidDataException(lists.Length == 0
+                ? $"This .zip file has no {ModRules.MapInfoFile}. Select the file of a baked map."
+                : $"This .zip file has more than one map. Unpack the file, then select the {ModRules.MapInfoFile} of one map.");
+        }
+
+        string parent = lists[0].FullName[..^lists[0].Name.Length];
+        Directory.CreateDirectory(folder);
+        byte[] buffer = new byte[1 << 20];
+        long left = MaxUnpackedBytes;
+        foreach (ZipArchiveEntry entry in zip.Entries.Where(e => e.FullName == parent + e.Name && Path.GetExtension(e.Name).ToLowerInvariant() is ".upk" or ".tfc" or ".ini"))
+        {
+            if (!ModRules.IsMapFile(entry.Name))
+            {
+                throw new InvalidDataException($"The file name '{entry.Name}' is not allowed.");
+            }
+
+            if (File.Exists(Path.Combine(folder, entry.Name)))
+            {
+                throw new InvalidDataException($"This .zip file has {entry.Name} two times.");
+            }
+
+            await using Stream source = entry.Open();
+            await using var output = new FileStream(Path.Combine(folder, entry.Name), FileMode.CreateNew);
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                if ((left -= read) < 0)
+                {
+                    throw new InvalidDataException("The map is larger than 2 GB.");
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>Returns the first reason why the files of an installed custom map are more than a map, or null. Hashes no file.</summary>
