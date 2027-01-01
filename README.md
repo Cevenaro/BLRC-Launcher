@@ -79,7 +79,7 @@ dotnet run --project src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj
 
 ## Building `BLRC Launcher.exe` (Windows x64)
 
-Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
+Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`), and Python and git for the server behind [Localhost](#localhost).
 
 1. *(Optional — bake your own defaults)* Before building a binary for your community, edit `src/BlrClientUpdate.Launcher/LauncherSettingsService.cs`:
    - `LiveUpdateUrl` and `BetaUpdateUrl` — your public HTTPS update endpoints (e.g. `https://updates.example.com`)
@@ -118,6 +118,18 @@ The **Community Node** tab installs the [BLRC Community Node](https://github.com
 - **NAT traversal:** the host can choose it instead, in the first setup or later with the node's owner login. Players then connect through their own launcher, like in a match hosted by a player, so they need it open. It needs node v1.11 and a Main Server that supports it. Some strict routers and mobile networks can't connect, because there is no relay.
 - **Custom maps:** the node finds map packs by itself. The tab offers to copy the ones that are in the player's game but not in the node.
 - **Uninstall** removes the service, the program and the server files, and keeps the login and settings if the player wants.
+
+---
+
+## Localhost
+
+With **Localhost** under **Play on**, a player tries maps and loadouts without an account and without a Main Server. The launcher starts a small one itself: [BLRC-Main-Server-v1.40](https://github.com/Cevenaro/BLRC-Main-Server-v1.40) with its own Python, which `local-main/package.py` packs into the launcher. `local-main/local_main.py` holds what is different on Localhost.
+
+- **Login:** any name and password. The password is not checked or saved. Every item is unlocked, and profile and loadouts are kept in `%LOCALAPPDATA%\BLRC\LocalMain\data`.
+- **Only this PC:** the game uses `127.0.1.1`, ports 9000 to 9003, and a node uses `127.0.0.1:9010`. Nothing listens on the network.
+- **Servers in the browser:** the ones of a Community Node on this PC whose Main Server is `127.0.0.1`, also with maps that are not approved (needs a node newer than v1.11). A node that was set up for another Main Server is switched in its browser app, under Settings.
+- **Your own Main Server:** when one already runs on this PC, the launcher uses that one and starts nothing.
+- **End:** the server ends after the launcher, as soon as nobody plays on it.
 
 ---
 
@@ -193,6 +205,7 @@ To also run the optional read-only stock `BLR.exe` verification checks against a
 │   ├── BlrClientUpdate.Server/    # Dual-port ASP.NET Core server (:5020 Admin + wwwroot SPA, :5120 Public)
 │   ├── BlrClientUpdate.Cli/       # Operator CLI (keygen, pubkey, add-server, scan, build-envelope, push, status, activate)
 │   └── BlrClientUpdate.Launcher/  # Windows WPF player launcher (BLRC Launcher.exe)
+├── local-main/                    # The server behind Localhost, packed into the launcher
 ├── tests/
 │   └── BlrClientUpdate.Tests/     # xUnit protocol, P2P, launcher, IP allowlist/proxy, and end-to-end suite
 ├── deploy/                        # Example Cloudflare Tunnel and Nginx TLS reverse-proxy configs

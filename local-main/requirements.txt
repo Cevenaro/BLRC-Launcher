@@ -1,0 +1,7 @@
+# What package.py puts beside Python (pip --require-hashes). To update: change the version, run
+#   python -m pip download --platform win_amd64 --python-version 3.13 --only-binary=:all: -d . <name>==<version>
+# and copy the SHA-256 of the file.
+websockets==17.4 --hash=sha256:203e42eb77e06f85778a908b34c5ad032f34e98a68ef33920d6685c1e65a9420
+cryptography==50.0.2 --hash=sha256:7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c
+cffi==2.1.1 --hash=sha256:1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d
+pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e

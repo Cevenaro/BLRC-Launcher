@@ -30,6 +30,12 @@ if (Test-Path -LiteralPath $legacyFolder) {
     Remove-Item -LiteralPath $legacyFolder -Recurse -Force
 }
 
+# The server behind "Localhost" goes into the launcher. This needs Python and git.
+& python (Join-Path $repoRoot 'local-main\package.py') (Join-Path $repoRoot 'local-main\dist\local-main.zip')
+if ($LASTEXITCODE -ne 0) {
+    throw "local-main\package.py failed with exit code $LASTEXITCODE."
+}
+
 & dotnet publish $projectPath `
     -c Release `
     -r win-x64 `
