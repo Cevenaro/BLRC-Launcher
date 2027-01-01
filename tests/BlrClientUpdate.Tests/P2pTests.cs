@@ -377,10 +377,20 @@ public sealed class P2pTests : IDisposable
             Assert.Equal(ping.Length, srvLen);
             Assert.Equal(ping, srvBuf[..srvLen]);
 
-            gameServerSock.SendTo(pong, remoteHostPeer);
+            // The host side can come up just after the joiner side, and drops answers until then, like any lost UDP packet.
             byte[] cliBuf = new byte[256];
             EndPoint remoteJoiner = new IPEndPoint(IPAddress.Any, 0);
-            int cliLen = clientSock.ReceiveFrom(cliBuf, ref remoteJoiner);
+            int cliLen = 0;
+            deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < deadline && cliLen == 0)
+            {
+                gameServerSock.SendTo(pong, remoteHostPeer);
+                if (clientSock.Poll(100_000, SelectMode.SelectRead))
+                {
+                    cliLen = clientSock.ReceiveFrom(cliBuf, ref remoteJoiner);
+                }
+            }
+
             Assert.Equal(pong, cliBuf[..cliLen]);
         }
         finally

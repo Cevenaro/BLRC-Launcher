@@ -9,8 +9,7 @@ $outputExe = Join-Path $distDir 'BLRC Launcher.exe'
 $legacyBlreExe = Join-Path $distDir 'BLRE Launcher.exe'
 $legacyFolder = Join-Path $distDir 'BLRC Launcher'
 
-[xml]$projXml = Get-Content -LiteralPath $projectPath
-$version = ($projXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+$version = "$(& dotnet msbuild $projectPath -getProperty:Version)".Trim()
 if ([string]::IsNullOrWhiteSpace($version)) {
     throw "Could not determine <Version> from '$projectPath'."
 }

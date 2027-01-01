@@ -29,8 +29,23 @@ public sealed class LauncherSettings
     [JsonPropertyName("install")]
     public string Install { get; set; } = string.Empty;
 
-    [JsonPropertyName("update_url")]
+    /// <summary>Update address. Empty means offline play.</summary>
+    [JsonIgnore]
     public string UpdateUrl { get; set; } = LauncherSettingsService.DefaultUpdateUrl;
+
+    /// <summary>
+    /// What the file holds: only an address that the player changed. So a later launcher can move to a new default.
+    /// Launcher v1.0.7 always wrote its default, which counts as unchanged too.
+    /// </summary>
+    [JsonPropertyName("update_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StoredUpdateUrl
+    {
+        get => UpdateUrl == LauncherSettingsService.DefaultUpdateUrl ? null : UpdateUrl;
+        set => UpdateUrl = value is null || value.Trim().TrimEnd('/') == LauncherSettingsService.V107UpdateUrl
+            ? LauncherSettingsService.DefaultUpdateUrl
+            : value;
+    }
 
     [JsonPropertyName("publisher_key")]
     public string PublisherKey { get; set; } = string.Empty;
@@ -75,11 +90,20 @@ public sealed class LauncherSettings
 /// </summary>
 public sealed class LauncherSettingsService
 {
+    /// <summary>Update address of launcher v1.0.7. The beta launcher gets the live files from it when it puts them back.</summary>
+    public const string V107UpdateUrl = "https://client-updates.blr-au.com";
+
+    /// <summary>Update address of the live releases on Cloudflare R2.</summary>
+    public const string LiveUpdateUrl = "https://client-updates-r2.blr-au.com";
+
+    /// <summary>Update address of the beta releases on Cloudflare R2.</summary>
+    public const string BetaUpdateUrl = "https://client-updates-beta.blr-au.com";
+
     /// <summary>
-    /// Default public player update server URL.
+    /// Default public player update server URL of this build.
     /// Overridable via <c>launcher.json</c> or the launcher's Settings dialog (empty disables online checks).
     /// </summary>
-    public const string DefaultUpdateUrl = "https://client-updates.blr-au.com";
+    public static string DefaultUpdateUrl { get; } = BlrConstants.Version.IsBeta ? BetaUpdateUrl : LiveUpdateUrl;
 
     /// <summary>
     /// Default pinned Ed25519 publisher public key (fingerprint <c>9ded:5678:4082:b209:7b18:ed58:9733:bcef</c>).
@@ -122,8 +146,14 @@ public sealed class LauncherSettingsService
     /// <summary>Default selected game server entry name.</summary>
     public const string DefaultSelectedServerName = "US / AU";
 
-    /// <summary>Settings filename placed in <see cref="AppContext.BaseDirectory"/>.</summary>
-    public const string SettingsFileName = "launcher.json";
+    private const string LiveSettingsFileName = "launcher.json";
+    private const string BetaSettingsFileName = "launcher-beta.json";
+
+    /// <summary>
+    /// Settings filename placed in <see cref="AppContext.BaseDirectory"/>. The beta has its own, so it can be in the same
+    /// folder as the live launcher.
+    /// </summary>
+    public static string SettingsFileName { get; } = BlrConstants.Version.IsBeta ? BetaSettingsFileName : LiveSettingsFileName;
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -155,22 +185,8 @@ public sealed class LauncherSettingsService
     /// </summary>
     public static string GetDefaultSettingsPath()
     {
-        string? processPath = Environment.ProcessPath;
-        if (!string.IsNullOrWhiteSpace(processPath))
-        {
-            string exeName = Path.GetFileName(processPath);
-            if (!exeName.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase) &&
-                !exeName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
-            {
-                string? exeDir = Path.GetDirectoryName(processPath);
-                if (!string.IsNullOrWhiteSpace(exeDir))
-                {
-                    return Path.Combine(exeDir, SettingsFileName);
-                }
-            }
-        }
-
-        return Path.Combine(AppContext.BaseDirectory, SettingsFileName);
+        string? exeDir = Path.GetDirectoryName(LauncherSwap.GetProgramPath());
+        return Path.Combine(string.IsNullOrWhiteSpace(exeDir) ? AppContext.BaseDirectory : exeDir, SettingsFileName);
     }
 
     /// <summary>
@@ -210,18 +226,36 @@ public sealed class LauncherSettingsService
     }
 
     /// <summary>
-    /// Loads <c>launcher.json</c> if it exists and is valid JSON; otherwise returns clean defaults.
+    /// Loads the settings file if it exists and is valid JSON; otherwise returns clean defaults. Without a settings file,
+    /// the beta starts with a copy of the live launcher's settings from the same folder, and the other way round.
     /// </summary>
     public LauncherSettings Load()
     {
-        if (!File.Exists(SettingsFilePath))
+        if (File.Exists(SettingsFilePath))
+        {
+            return LoadFile(SettingsFilePath);
+        }
+
+        string otherFileName = SettingsFileName == BetaSettingsFileName ? LiveSettingsFileName : BetaSettingsFileName;
+        LauncherSettings copy = LoadFile(Path.Combine(Path.GetDirectoryName(SettingsFilePath)!, otherFileName));
+
+        // These belong to the other launcher's releases.
+        copy.UpdateUrl = DefaultUpdateUrl;
+        copy.PublisherKey = string.Empty;
+        copy.InstalledRelease = string.Empty;
+        return copy;
+    }
+
+    private static LauncherSettings LoadFile(string path)
+    {
+        if (!File.Exists(path))
         {
             return Normalize(new LauncherSettings(), mergeDefaultServers: false);
         }
 
         try
         {
-            string raw = File.ReadAllText(SettingsFilePath, Encoding.UTF8);
+            string raw = File.ReadAllText(path, Encoding.UTF8);
             LauncherSettings? parsed = JsonSerializer.Deserialize<LauncherSettings>(raw, SettingsJsonOptions);
             if (parsed is null)
             {

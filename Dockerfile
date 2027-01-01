@@ -4,6 +4,7 @@ FROM mcr.microsoft.com/dotnet/sdk:9.0-alpine AS build
 WORKDIR /src
 
 # Restore dependencies strictly for Protocol + Server (avoids Windows WPF SDK on Alpine Linux)
+COPY Directory.Build.props ./
 COPY src/BlrClientUpdate.Protocol/BlrClientUpdate.Protocol.csproj src/BlrClientUpdate.Protocol/
 COPY src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj src/BlrClientUpdate.Server/
 RUN dotnet restore src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj
