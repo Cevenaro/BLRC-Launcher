@@ -421,7 +421,7 @@ public static class CliApp
             throw new CliUsageException(Usage);
         }
 
-        string unpacked = Path.Combine(Path.GetTempPath(), $"blr-cu-{Guid.NewGuid():N}");
+        string unpacked = Path.Combine(Path.GetTempPath(), $"blr-map-zip-{Guid.NewGuid():N}");
         try
         {
             ModPackage package;

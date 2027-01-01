@@ -180,7 +180,7 @@ public sealed class ModTests : IDisposable
         Assert.Equal(1, (await Run("--zip", zip, "1.0.0", "--check")).Exit);
         Assert.Equal(2, (await Run("--zip", zip + "x", "1.0.0", "--check")).Exit);
         Assert.Equal(2, (await Run("--zip", zip, "1.0.0", "--folder", folder, "--check")).Exit);
-        Assert.Empty(Directory.EnumerateDirectories(Path.GetTempPath(), "blr-cu-*"));
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetTempPath(), "blr-map-zip-*"));
     }
 
     [Fact]
