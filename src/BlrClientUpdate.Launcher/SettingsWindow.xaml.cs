@@ -14,6 +14,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow(string currentUpdateUrl, string currentPublisherKey)
     {
         InitializeComponent();
+        DefaultUrlHintText.Text =
+            $"Default: {LauncherSettingsService.DefaultUpdateUrl}. Override for a custom/local server (e.g. http://127.0.0.1:5120), or leave empty for offline-only play.";
         UpdateUrlBox.Text = currentUpdateUrl ?? string.Empty;
         PublisherKeyBox.Text = currentPublisherKey ?? string.Empty;
         RefreshFingerprintPreview();

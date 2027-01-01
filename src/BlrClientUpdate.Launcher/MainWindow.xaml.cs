@@ -32,15 +32,18 @@ public partial class MainWindow : Window
 
     private readonly LauncherSettingsService _settingsService = new();
     private readonly ClientPatchService _patchService = new();
+    private readonly LauncherUpdateService _launcherUpdateService = new();
     private readonly ObservableCollection<FileRowViewModel> _fileRows = [];
 
     private LauncherSettings _settings;
     private ClientCheckResult? _lastCheckResult;
+    private LauncherRelease? _launcherRelease;
 
     private bool _isStockExeVerified;
     private bool _isVerifyingExe;
     private bool _isCheckingUpdates;
     private bool _isApplyingUpdate;
+    private bool _isReplacingLauncher;
     private bool _isLaunching;
     private bool _isGameRunning;
     private bool _isStoppingHostedServer;
@@ -66,6 +69,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Title = BlrConstants.LauncherDisplayTitle;
+        LauncherTitleText.Text = BlrConstants.LauncherDisplayTitle;
+        if (BlrConstants.Version.IsBeta)
+        {
+            BetaBar.Visibility = Visibility.Visible;
+            Height = Math.Min(Height + 56, SystemParameters.WorkArea.Height);
+        }
+
         FilesDataGrid.ItemsSource = _fileRows;
 
         _settings = _settingsService.Load();
@@ -76,7 +86,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_isShutdownInProgress)
+        if (_isShutdownInProgress || _isReplacingLauncher)
         {
             e.Cancel = true;
             return;
@@ -112,6 +122,7 @@ public partial class MainWindow : Window
 
         TeardownP2pSessionSync();
         _patchService.Dispose();
+        _launcherUpdateService.Dispose();
         base.OnClosing(e);
     }
 
@@ -212,6 +223,13 @@ public partial class MainWindow : Window
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
+        LauncherSwap.ReportStarted(Environment.GetCommandLineArgs());
+        if (LauncherSwap.GetProgramPath() is string program)
+        {
+            _ = LauncherSwap.CleanUpAsync(program);
+        }
+
+        _ = CheckForLauncherUpdateAsync();
         _ = ProbeSelectedServerAsync();
         await VerifyConfiguredInstallAndCheckAsync();
     }
@@ -369,7 +387,101 @@ public partial class MainWindow : Window
             return;
         }
 
+        _ = CheckForLauncherUpdateAsync();
         await RunUpdateCheckAsync();
+    }
+
+    private async Task CheckForLauncherUpdateAsync()
+    {
+        if (LauncherSwap.GetProgramPath() is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _launcherRelease = await _launcherUpdateService.CheckAsync();
+            if (_launcherRelease is not null)
+            {
+                LauncherUpdateText.Text =
+                    $"Launcher {LauncherVersion.Parse(_launcherRelease.Version).DisplayText} is available " +
+                    $"({FileSizeFormatter.FormatBytes(_launcherRelease.Size)}). {_launcherRelease.Notes}";
+            }
+
+            LauncherUpdateButton.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex) when (ex is ManifestVerificationException or InvalidOperationException)
+        {
+            _launcherRelease = null;
+            LauncherUpdateText.Text = $"A launcher update was refused: {ex.Message}";
+            LauncherUpdateButton.Visibility = Visibility.Collapsed;
+            LauncherUpdateBar.Visibility = Visibility.Visible;
+            return;
+        }
+
+        LauncherUpdateBar.Visibility = _launcherRelease is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshActionStates();
+    }
+
+    private async void OnLauncherUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_launcherRelease is not { } release ||
+            LauncherSwap.GetProgramPath() is not string program ||
+            _isApplyingUpdate || _isLaunching || _isGameRunning || HasActiveHostedServer)
+        {
+            return;
+        }
+
+        _checkCts?.Cancel();
+        _updateCts?.Cancel();
+        _updateCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _updateCts = cts;
+        _isApplyingUpdate = true;
+        RefreshActionStates();
+
+        string versionText = LauncherVersion.Parse(release.Version).DisplayText;
+        var progress = new Progress<double>(fraction =>
+        {
+            UpdateProgressBar.Value = fraction * 100.0;
+            StatusTextBlock.Text = $"Downloading launcher {versionText} ({fraction:P0})...";
+        });
+
+        try
+        {
+            string download = LauncherSwap.GetDownloadPath(program);
+            await _launcherUpdateService.DownloadAsync(release, download, progress, cts.Token);
+
+            StatusTextBlock.Text = $"Starting launcher {versionText}...";
+            SaveCurrentUiFieldsToSettings();
+            _isReplacingLauncher = true;
+            await LauncherSwap.InstallAndStartAsync(program, download);
+
+            // The new launcher is open now.
+            _isReplacingLauncher = false;
+            Close();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // The window is closing.
+        }
+        catch (Exception ex) when (ex is ClientUpdateException or IOException or UnauthorizedAccessException)
+        {
+            UpdateProgressBar.Value = 0;
+            StatusTextBlock.Text = "The launcher was not updated.";
+            MessageBox.Show(
+                this,
+                $"The launcher was not updated.\n\n{ex.Message}",
+                BlrConstants.LauncherDisplayTitle,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _isReplacingLauncher = false;
+            _isApplyingUpdate = false;
+            RefreshActionStates();
+        }
     }
 
     private async Task RunUpdateCheckAsync()
@@ -396,6 +508,7 @@ public partial class MainWindow : Window
                 _settings.UpdateUrl,
                 _settings.Install,
                 _settings.EffectivePublisherKey,
+                BlrConstants.Version.IsBeta ? ReleaseTrack.Beta : ReleaseTrack.Live,
                 cts.Token);
 
             if (cts.IsCancellationRequested)
@@ -500,6 +613,76 @@ public partial class MainWindow : Window
             return;
         }
 
+        await ApplyUpdateAsync(targetCheck, _settings.UpdateUrl, _settings.EffectivePublisherKey);
+    }
+
+    /// <summary>Puts the files of the live release back, so launcher v1.0.7 finds the game as it left it.</summary>
+    private async void OnBackToLiveClick(object sender, RoutedEventArgs e)
+    {
+        if (!_isStockExeVerified || _isApplyingUpdate || _isCheckingUpdates || _isLaunching || _isGameRunning || HasActiveHostedServer)
+        {
+            return;
+        }
+
+        ClientCheckResult live;
+        _isCheckingUpdates = true;
+        StatusTextBlock.Text = "Checking the live files...";
+        RefreshActionStates();
+        try
+        {
+            live = await _patchService.CheckForUpdatesAsync(
+                LauncherSettingsService.V107UpdateUrl,
+                _settings.Install,
+                LauncherSettingsService.DefaultPublisherPublicKey,
+                ReleaseTrack.Live);
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = ex.Message;
+            return;
+        }
+        finally
+        {
+            _isCheckingUpdates = false;
+            RefreshActionStates();
+        }
+
+        if (live.Manifest is null)
+        {
+            StatusTextBlock.Text = live.Message;
+            return;
+        }
+
+        if (live.NeedsUpdate)
+        {
+            MessageBoxResult confirm = MessageBox.Show(
+                this,
+                $"Put the live files ({live.Version}) back?\n\n" +
+                $"Download: {live.FilesToDownloadCount} file(s), {FileSizeFormatter.FormatBytes(live.TotalBytesToDownload)}\n" +
+                $"Beta files to remove: {live.LeftoverBetaFiles.Count}\n\n" +
+                "To test the beta again later, click Check and then Update.",
+                BlrConstants.LauncherDisplayTitle,
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.OK ||
+                !await ApplyUpdateAsync(live, LauncherSettingsService.V107UpdateUrl, LauncherSettingsService.DefaultPublisherPublicKey))
+            {
+                StatusTextBlock.Text = "The live files were not put back.";
+                return;
+            }
+        }
+
+        // The Update button belongs to the beta release, so it needs a new check first.
+        _lastCheckResult = null;
+        _settings.InstalledRelease = live.Version;
+        SaveCurrentUiFieldsToSettings();
+        SetPatchBadge(live.Version, BadgeStyle.Success, "live files");
+        StatusTextBlock.Text = $"The live files ({live.Version}) are back. You can close the beta and play with the live launcher.";
+        RefreshActionStates();
+    }
+
+    private async Task<bool> ApplyUpdateAsync(ClientCheckResult targetCheck, string updateUrl, string publisherKey)
+    {
         _checkCts?.Cancel();
         _updateCts?.Cancel();
         _updateCts?.Dispose();
@@ -524,10 +707,10 @@ public partial class MainWindow : Window
         try
         {
             ClientCheckResult updated = await _patchService.ApplyDeltaUpdateAsync(
-                _settings.UpdateUrl,
+                updateUrl,
                 _settings.Install,
                 targetCheck,
-                _settings.EffectivePublisherKey,
+                publisherKey,
                 progress,
                 cts.Token);
 
@@ -539,6 +722,7 @@ public partial class MainWindow : Window
             SetPatchBadge(updated.Version, BadgeStyle.Success, "updated");
             SetFileRows(updated.Items, "No files tracked in this release.");
             StatusTextBlock.Text = updated.Message;
+            return true;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -587,6 +771,8 @@ public partial class MainWindow : Window
             _isApplyingUpdate = false;
             RefreshActionStates();
         }
+
+        return false;
     }
 
     private void PopulateServerCombo()
@@ -1190,6 +1376,9 @@ public partial class MainWindow : Window
             !_isCheckingUpdates &&
             !busyWithInstallOrServer &&
             (_lastCheckResult?.NeedsUpdate == true);
+
+        BackToLiveButton.IsEnabled = CheckButton.IsEnabled;
+        LauncherUpdateButton.IsEnabled = !_isVerifyingExe && !busyWithInstallOrServer;
 
         // PLAY stays enabled whenever stock BLR.exe is verified and no active download/write/game is running,
         // even if a hosted server is running in the background or the update server is offline.

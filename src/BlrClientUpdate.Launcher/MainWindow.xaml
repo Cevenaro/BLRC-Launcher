@@ -1,7 +1,7 @@
 <Window x:Class="BlrClientUpdate.Launcher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BLRC Launcher 1.40 v1.0.7"
+        Title="BLRC Launcher"
         Icon="Assets/app.ico"
         Width="780"
         Height="744"
@@ -32,9 +32,14 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                <TextBlock Text="BLRC Launcher 1.40 v1.0.7"
+                <TextBlock x:Name="LauncherTitleText"
                            Foreground="#F97316"
                            FontFamily="Segoe UI"
                            FontSize="20"
@@ -91,6 +96,79 @@
                         IsEnabled="False"
                         Click="OnUpdateClick" />
             </StackPanel>
+
+            <!-- Shown only in the beta launcher. -->
+            <Border x:Name="BetaBar"
+                    Grid.Row="1"
+                    Grid.ColumnSpan="2"
+                    Background="#431407"
+                    BorderBrush="#EA580C"
+                    BorderThickness="1"
+                    CornerRadius="5"
+                    Padding="12,6,6,6"
+                    Margin="0,12,0,0"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="BETA"
+                               Foreground="#FB923C"
+                               FontFamily="Segoe UI"
+                               FontSize="12.5"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Test version with its own updates. Before you play with the live launcher again, put the live files back."
+                               Foreground="{StaticResource TextBodyBrush}"
+                               FontFamily="Segoe UI"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Margin="12,0,12,0" />
+                    <Button x:Name="BackToLiveButton"
+                            Grid.Column="2"
+                            Content="Back to live files"
+                            Style="{StaticResource DarkButton}"
+                            IsEnabled="False"
+                            Click="OnBackToLiveClick" />
+                </Grid>
+            </Border>
+
+            <!-- Shown when a newer version of the launcher itself is available. -->
+            <Border x:Name="LauncherUpdateBar"
+                    Grid.Row="2"
+                    Grid.ColumnSpan="2"
+                    Background="#064E3B"
+                    BorderBrush="#059669"
+                    BorderThickness="1"
+                    CornerRadius="5"
+                    Padding="12,6,6,6"
+                    Margin="0,8,0,0"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LauncherUpdateText"
+                               Foreground="{StaticResource TextBodyBrush}"
+                               FontFamily="Segoe UI"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               MaxHeight="50"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0" />
+                    <Button x:Name="LauncherUpdateButton"
+                            Grid.Column="1"
+                            Content="Update launcher"
+                            Style="{StaticResource AccentButton}"
+                            Click="OnLauncherUpdateClick" />
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- 2. Install Row -->

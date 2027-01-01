@@ -7,10 +7,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>BLRC Launcher</AssemblyName>
     <RootNamespace>BlrClientUpdate.Launcher</RootNamespace>
-    <Version>1.0.7</Version>
-    <AssemblyVersion>1.0.7.0</AssemblyVersion>
-    <FileVersion>1.0.7.0</FileVersion>
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>BLRC Launcher 1.40</Product>
     <Description>Standalone Windows launcher and delta patch updater for Blacklight: Retribution v1.40</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -18,6 +14,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <!-- Where the launcher gets its own updates, and the public key they must be signed with. This is not the key for
+       client releases. Without a key the launcher never updates itself. The self-update test overrides both. -->
+  <PropertyGroup>
+    <LauncherUpdateUrl Condition="'$(LauncherUpdateUrl)' == ''">https://launcher-updates.blr-au.com</LauncherUpdateUrl>
+    <LauncherUpdateKey Condition="'$(LauncherUpdateKey)' == ''"></LauncherUpdateKey>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="LauncherUpdateUrl" Value="$(LauncherUpdateUrl)" />
+    <AssemblyMetadata Include="LauncherUpdateKey" Value="$(LauncherUpdateKey)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />

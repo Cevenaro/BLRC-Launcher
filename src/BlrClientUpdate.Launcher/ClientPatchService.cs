@@ -21,6 +21,14 @@ public enum ClientCheckStatus
     UpdateAvailable
 }
 
+/// <summary>Which releases a check accepts. See <see cref="ReleaseVersion.IsBeta"/>.</summary>
+public enum ReleaseTrack
+{
+    Any,
+    Live,
+    Beta
+}
+
 /// <summary>
 /// Raised when checking or applying a client delta update fails due to HTTP, blob hash/size, or filesystem errors.
 /// </summary>
@@ -64,6 +72,9 @@ public sealed record ClientCheckResult(
     SignedReleaseEnvelope? Envelope = null,
     ClientReleaseManifest? Manifest = null)
 {
+    /// <summary>Files that an earlier beta release added and that this release does not have. Applying it removes them.</summary>
+    public IReadOnlyList<string> LeftoverBetaFiles { get; init; } = [];
+
     public int FilesToDownloadCount => Items.Count(static i => i.NeedsDownload);
 
     public long TotalBytesToDownload => Items.Where(static i => i.NeedsDownload).Sum(static i => i.Size);
@@ -174,12 +185,14 @@ public sealed class ClientPatchService : IDisposable
 
     /// <summary>
     /// Fetches <c>GET {updateUrl}/v1/manifest</c>, verifies its Ed25519 signature against <paramref name="pinnedPublicKey"/>,
-    /// and inspects all tracked files inside <paramref name="liveRoot"/>.
+    /// and inspects all tracked files inside <paramref name="liveRoot"/>. A release of another track than
+    /// <paramref name="track"/> is refused.
     /// </summary>
     public async Task<ClientCheckResult> CheckForUpdatesAsync(
         string updateUrl,
         string liveRoot,
         string pinnedPublicKey,
+        ReleaseTrack track = ReleaseTrack.Any,
         CancellationToken ct = default)
     {
         string trimmedUrl = (updateUrl ?? string.Empty).Trim().TrimEnd('/');
@@ -286,16 +299,27 @@ public sealed class ClientPatchService : IDisposable
             (SignedReleaseEnvelope envelope, ClientReleaseManifest manifest) =
                 ManifestVerifier.VerifyAndParseJson(envelopeJson, effectiveKey);
 
+            bool isBeta = ReleaseVersion.Parse(manifest.Version).IsBeta;
+            if (track != ReleaseTrack.Any && isBeta != (track == ReleaseTrack.Beta))
+            {
+                throw new ClientUpdateException(
+                    $"The update server offers {manifest.Version}, which is {(isBeta ? "a beta" : "not a beta")} release. Nothing was changed.");
+            }
+
             IReadOnlyList<FileInspectionItem> items = await InstallInspector
                 .InspectAsync(liveRoot, manifest.Files, ct)
                 .ConfigureAwait(false);
 
             int pendingCount = items.Count(static i => i.NeedsDownload);
             long pendingBytes = items.Where(static i => i.NeedsDownload).Sum(static i => i.Size);
-            bool needsUpdate = pendingCount > 0;
+            IReadOnlyList<string> leftovers = await BetaFileRecord
+                .FindLeftoversAsync(liveRoot, manifest.Files, ct)
+                .ConfigureAwait(false);
+            bool needsUpdate = pendingCount > 0 || leftovers.Count > 0;
 
             string summaryMessage = needsUpdate
-                ? $"{pendingCount} of {items.Count} file(s) require update ({FileSizeFormatter.FormatBytes(pendingBytes)})."
+                ? $"{pendingCount} of {items.Count} file(s) require update ({FileSizeFormatter.FormatBytes(pendingBytes)})." +
+                  (leftovers.Count > 0 ? $" {leftovers.Count} old beta file(s) will be removed." : string.Empty)
                 : $"Up to date — all {items.Count} tracked file(s) match {manifest.Version}.";
 
             return new ClientCheckResult(
@@ -306,7 +330,10 @@ public sealed class ClientPatchService : IDisposable
                 Items: items,
                 NeedsUpdate: needsUpdate,
                 Envelope: envelope,
-                Manifest: manifest);
+                Manifest: manifest)
+            {
+                LeftoverBetaFiles = leftovers
+            };
         }
     }
 
@@ -314,6 +341,7 @@ public sealed class ClientPatchService : IDisposable
     /// Re-verifies stock <c>BLR.exe</c>, performs a pre-flight <see cref="FileShare.None"/> lock check on existing
     /// target files, streams only <c>NeedsDownload</c> blobs to <c>.partial</c> files with strict byte-length and
     /// SHA-256 verification, atomically moves them into place, and re-inspects the <c>Live</c> tree.
+    /// Files that an earlier beta release added and that this release does not have are removed, see <see cref="BetaFileRecord"/>.
     /// </summary>
     public async Task<ClientCheckResult> ApplyDeltaUpdateAsync(
         string updateUrl,
@@ -409,6 +437,37 @@ public sealed class ClientPatchService : IDisposable
             EnsureFileNotLockedIfPresent(destPath, item.Path);
         }
 
+        IReadOnlyList<string> leftovers = verifiedManifest is null
+            ? []
+            : await BetaFileRecord.FindLeftoversAsync(verifiedLiveRoot, verifiedManifest.Files, ct).ConfigureAwait(false);
+        foreach (string path in leftovers)
+        {
+            EnsureFileNotLockedIfPresent(AllowlistRules.ResolveSafeDestination(verifiedLiveRoot, path), path);
+        }
+
+        // Record what a beta release adds before the first file is written, so an interrupted update is covered too.
+        Dictionary<string, List<string>> betaFiles = BetaFileRecord.Load(verifiedLiveRoot);
+        bool isBetaRelease = verifiedManifest is not null && ReleaseVersion.Parse(verifiedManifest.Version).IsBeta;
+        if (isBetaRelease)
+        {
+            foreach (FileInspectionItem item in toDownload)
+            {
+                if (betaFiles.TryGetValue(item.Path, out List<string>? hashes))
+                {
+                    if (!hashes.Contains(item.Sha256))
+                    {
+                        hashes.Add(item.Sha256);
+                    }
+                }
+                else if (!File.Exists(destinationByPath[item.Path]))
+                {
+                    betaFiles[item.Path] = [item.Sha256];
+                }
+            }
+
+            SaveBetaRecord(verifiedLiveRoot, betaFiles);
+        }
+
         long totalBytes = toDownload.Sum(static i => i.Size);
         long completedBytes = 0;
 
@@ -487,6 +546,31 @@ public sealed class ClientPatchService : IDisposable
         {
             throw new ClientUpdateException(
                 $"Post-update verification failed: {remaining} file(s) still do not match release '{checkResult.Version}'.");
+        }
+
+        // 5. Remove what an earlier beta added, and forget it. Any release except a beta ends the record.
+        foreach (string path in leftovers)
+        {
+            try
+            {
+                BetaFileRecord.Delete(verifiedLiveRoot, path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw CreateLockedOrIoException(path, ex);
+            }
+
+            betaFiles.Remove(path);
+        }
+
+        if (betaFiles.Count > 0 && !isBetaRelease && verifiedManifest is not null)
+        {
+            betaFiles.Clear();
+        }
+
+        if (verifiedManifest is not null)
+        {
+            SaveBetaRecord(verifiedLiveRoot, betaFiles);
         }
 
         string doneText = string.IsNullOrEmpty(checkResult.Version)
@@ -636,6 +720,18 @@ public sealed class ClientPatchService : IDisposable
                 throw new ClientUpdateException(
                     $"SHA-256 verification failed for '{item.Path}': expected {item.Sha256}, got {actualSha256}.");
             }
+        }
+    }
+
+    private static void SaveBetaRecord(string liveRoot, Dictionary<string, List<string>> betaFiles)
+    {
+        try
+        {
+            BetaFileRecord.Save(liveRoot, betaFiles);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ClientUpdateException($"Could not write '{BetaFileRecord.FileName}' in the game folder: {ex.Message}", ex);
         }
     }
 

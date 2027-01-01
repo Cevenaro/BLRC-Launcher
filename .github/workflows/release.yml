@@ -1,9 +1,15 @@
 name: Build and Release
 
+# A tag builds and publishes a release. A pull request into beta, or a push to it, only builds and tests.
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - beta
+  pull_request:
+    branches:
+      - beta
 
 permissions:
   contents: read
@@ -21,14 +27,20 @@ jobs:
           dotnet-version: "9.0.x"
 
       - name: Check the tag matches the launcher version
+        if: github.ref_type == 'tag'
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          [xml]$proj = Get-Content -LiteralPath 'src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj'
-          $csproj = 'v' + ($proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
-          $program = (Select-String -LiteralPath 'src\BlrClientUpdate.Protocol\BlrConstants.cs' -Pattern 'ProgramVersion = "([^"]+)"').Matches[0].Groups[1].Value
-          if ($csproj -ne $tag -or $program -ne $tag) {
-            throw "Tag $tag does not match the csproj Version ($csproj) or BlrConstants.ProgramVersion ($program)."
+          $version = 'v' + (dotnet msbuild src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj -getProperty:Version).Trim()
+          if ($version -cne $tag) {
+            throw "Tag $tag does not match the version in Directory.Build.props ($version)."
+          }
+          if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-beta\.\d+)?$') {
+            throw "Tag $tag is neither a live version (v1.1.0) nor a beta (v1.1.0-beta.1)."
+          }
+          $key = (dotnet msbuild src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj -getProperty:LauncherUpdateKey).Trim()
+          if (-not $key) {
+            throw 'LauncherUpdateKey is empty in BlrClientUpdate.Launcher.csproj, so this launcher could never update itself.'
           }
 
       - name: Run the tests
@@ -42,7 +54,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Move-Item -LiteralPath 'dist\BLRC Launcher.exe' -Destination "release\BLRC-Launcher-$env:GITHUB_REF_NAME.exe"
+          # The launcher updates itself in place, so its file name has no version number.
+          $version = (dotnet msbuild src\BlrClientUpdate.Launcher\BlrClientUpdate.Launcher.csproj -getProperty:Version).Trim()
+          $name = if ($version -like '*-beta.*') { 'BLRC-Launcher-BETA.exe' } else { 'BLRC-Launcher.exe' }
+          Move-Item -LiteralPath 'dist\BLRC Launcher.exe' -Destination "release\$name"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -51,7 +66,31 @@ jobs:
           path: release/
           if-no-files-found: error
 
+  # Builds two launchers that trust a throwaway key, and lets the first one update itself to the second.
+  self-update-test:
+    if: github.ref_type == 'branch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Update a real launcher to the next version
+        shell: pwsh
+        run: .\tests\self-update.ps1 -WorkDir "$env:RUNNER_TEMP\self-update"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-update-screenshots
+          path: ${{ runner.temp }}/self-update/*.png
+
   release:
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -71,7 +110,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          exe="BLRC-Launcher-${TAG}.exe"
+          exe=$(basename release/*.exe)
           hash=$(sha256sum "release/$exe" | cut -d' ' -f1)
           printf '%s  %s\n' "$hash" "$exe" > release/SHA256SUMS.txt
 
@@ -100,8 +139,10 @@ jobs:
           name: BLRC Launcher ${{ github.ref_name }}
           body_path: notes.md
           draft: false
-          prerelease: false
+          # Players' links point at the latest release, and a beta must never become that.
+          prerelease: ${{ contains(github.ref_name, '-beta.') }}
+          make_latest: ${{ !contains(github.ref_name, '-beta.') }}
           fail_on_unmatched_files: true
           files: |
-            release/BLRC-Launcher-${{ github.ref_name }}.exe
+            release/*.exe
             release/SHA256SUMS.txt

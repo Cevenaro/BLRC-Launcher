@@ -15,9 +15,9 @@ public sealed class ProtocolTests
     [Fact]
     public void StockConstants_AndDefaultPublisherFingerprint_MatchSpec()
     {
-        Assert.Equal("BLRC Launcher 1.40 v1.0.7", BlrConstants.LauncherDisplayTitle);
-        Assert.Equal("v1.0.7", BlrConstants.ProgramVersion);
-        Assert.Equal("BLRC-Launcher/v1.0.7", BlrConstants.UserAgent);
+        Assert.Equal($"BLRC Launcher 1.40 {BlrConstants.Version.DisplayText}", BlrConstants.LauncherDisplayTitle);
+        Assert.Equal($"v{BlrConstants.Version}", BlrConstants.ProgramVersion);
+        Assert.Equal($"BLRC-Launcher/v{BlrConstants.Version}", BlrConstants.UserAgent);
         Assert.Equal("Binaries/Win32/BLR.exe", BlrConstants.StockExeRelativePath);
         Assert.Equal(20_518_400L, BlrConstants.StockExeSize);
         Assert.Equal(
@@ -26,7 +26,10 @@ public sealed class ProtocolTests
         Assert.Equal(5020, BlrConstants.DefaultAdminPort);
         Assert.Equal(5120, BlrConstants.DefaultPublicPort);
 
-        Assert.Equal("https://client-updates.blr-au.com", LauncherSettingsService.DefaultUpdateUrl);
+        Assert.Equal("https://client-updates.blr-au.com", LauncherSettingsService.V107UpdateUrl);
+        Assert.Equal(
+            BlrConstants.Version.IsBeta ? "https://client-updates-beta.blr-au.com" : "https://client-updates-r2.blr-au.com",
+            LauncherSettingsService.DefaultUpdateUrl);
         Assert.Equal("We/s+4fIQf3EKDRKuCtg25pKtyoi6YP9gMNV8noCC1U=", LauncherSettingsService.DefaultPublisherPublicKey);
         string computedFp = Ed25519Signing.ComputeFingerprintFromBase64(
             LauncherSettingsService.DefaultPublisherPublicKey);
@@ -152,7 +155,10 @@ public sealed class ProtocolTests
             "v140-build-v1.1",
             "v1.0.1",
             "v140-build-v1.0.1\n",
-            "v140-build-v1.0.abc"
+            "v140-build-v1.0.abc",
+            "v140-build-v1.1.0B",
+            "v140-build-v1.1.0bb",
+            "v140-build-v1.1.0-b"
         ];
 
         foreach (string invalid in invalidVersions)

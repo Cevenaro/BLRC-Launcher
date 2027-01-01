@@ -1,6 +1,6 @@
 # BLRC Launcher & Client Update Server v1.40
 
-**Version:** `BLRC Launcher 1.40 v1.0.7`
+**Version:** `BLRC Launcher 1.40 v1.1.0 BETA` (the live version is `v1.0.7`)
 
 Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
 - **`BLRC Launcher.exe`** — standalone Windows WPF player launcher that verifies untouched stock v1.40 `BLR.exe`, validates Ed25519-signed release manifests, downloads only missing/outdated SHA-256 delta blobs, launches the game against your chosen Main Server, and runs the native C# P2P match helper.
@@ -9,7 +9,7 @@ Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
 - **`BlrClientUpdate.Cli`** — operator publisher CLI for offline Ed25519 key generation, `Live` tree scanning, deduplicated blob uploads, manifest signing, and instant rollback.
 - **`BlrClientUpdate.Protocol`** — shared Ed25519/SHA-256 verification, allowlist rules, and stock `BLR.exe` pinning library.
 
-> **Pre-Configured & Modifiable Defaults:** The launcher ships pre-configured for the community update server (`https://client-updates.blr-au.com`, publisher key fingerprint `9ded:5678:4082:b209:7b18:ed58:9733:bcef`) and Main Server `US / AU (au-main.blr-au.com)` alongside `Localhost (127.0.0.1)`. Every setting — Update URL, Publisher Public Key, and Game Servers — can be changed at any time via **Settings...**, **Servers...**, or `launcher.json` (or edited in `LauncherSettingsService.cs` before compiling your own build).
+> **Pre-Configured & Modifiable Defaults:** The launcher ships pre-configured for the community update server (`https://client-updates-r2.blr-au.com`, in the beta launcher `https://client-updates-beta.blr-au.com`, publisher key fingerprint `9ded:5678:4082:b209:7b18:ed58:9733:bcef`) and Main Server `US / AU (au-main.blr-au.com)` alongside `Localhost (127.0.0.1)`. Every setting — Update URL, Publisher Public Key, and Game Servers — can be changed at any time via **Settings...**, **Servers...**, or `launcher.json` (or edited in `LauncherSettingsService.cs` before compiling your own build).
 
 ---
 
@@ -82,7 +82,8 @@ dotnet run --project src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj
 Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 1. *(Optional — bake your own defaults)* Before building a binary for your community, edit `src/BlrClientUpdate.Launcher/LauncherSettingsService.cs`:
-   - `DefaultUpdateUrl` — your public HTTPS update endpoint (e.g. `https://updates.example.com`)
+   - `LiveUpdateUrl` and `BetaUpdateUrl` — your public HTTPS update endpoints (e.g. `https://updates.example.com`)
+   - `LauncherUpdateUrl` and `LauncherUpdateKey` in `BlrClientUpdate.Launcher.csproj` — where the launcher gets its own updates. Leave the key empty to switch this off.
    - `DefaultPublisherPublicKey` & `DefaultPublisherKeyFingerprint` — from `dotnet run --project src/BlrClientUpdate.Cli -- pubkey`
    - `DefaultSelectedServerName` & `GetDefaultServers()` — your Main Server host(s)
    *(Players can also configure all of these at runtime via **Settings...** and **Servers...**, saved beside the exe in `launcher.json`.)*
@@ -96,15 +97,55 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 ## Publishing a Launcher Release
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the tests, builds the launcher with `build-launcher.ps1`, and publishes a GitHub release with `BLRC-Launcher-<tag>.exe`, `SHA256SUMS.txt`, the install steps and the checksum.
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the tests, builds the launcher with `build-launcher.ps1`, and publishes a GitHub release with `BLRC-Launcher.exe` (or `BLRC-Launcher-BETA.exe`), `SHA256SUMS.txt`, the install steps and the checksum.
 
-1. Set the new version in `BlrClientUpdate.Launcher.csproj`, `BlrConstants.cs`, `MainWindow.xaml`, `ProtocolTests.cs` and this README, then commit. The workflow stops when the tag does not match the csproj `<Version>` or `BlrConstants.ProgramVersion`.
+1. Set the new version in `Directory.Build.props`, the only place that holds it, then commit. The workflow stops when the tag does not match.
 2. Write the highlights in the tag message, then push the tag:
    ```bash
-   git tag -a v1.0.7 -F highlights.md
-   git push origin v1.0.7
+   git tag -a v1.1.0-beta.1 -F highlights.md
+   git push origin v1.1.0-beta.1
    ```
    A tag without a message gets the list of merged pull requests as its highlights.
+3. Offer it to launchers that are already installed, see [Updating the Launcher Itself](#updating-the-launcher-itself).
+
+A version with `-beta.N` is published as a pre-release. GitHub never shows a pre-release as the latest release, so the download links of players stay on the live version.
+
+Pull requests into `beta`, and pushes to it, build the launcher and run all tests on Windows without publishing anything. The program is attached to the workflow run.
+
+---
+
+## The Beta Launcher
+
+The version decides what is built. `1.1.0-beta.1` builds the beta launcher, `1.1.0` the live one:
+
+| | Live launcher | Beta launcher |
+|---|---|---|
+| Title | `v1.1.0` | `v1.1.0 BETA`, and an orange BETA bar |
+| Settings file | `launcher.json` | `launcher-beta.json` |
+| Update address | `client-updates-r2.blr-au.com` | `client-updates-beta.blr-au.com` |
+| Client releases | `v140-build-v1.1.22` | `v140-build-v1.1.0b`, with a trailing `b` |
+| Own updates from | `v1/live/launcher.json` | `v1/beta/launcher.json` |
+
+- On its first start the beta copies the install folder, options and servers from `launcher.json` in the same folder. It never changes that file.
+- Each launcher refuses the client releases of the other one. Launcher v1.0.7 refuses a version with a `b` too.
+- Both use the same game folder. **Back to live files** in the beta downloads the files that differ from the live release and removes the files that only a beta release added. `blrc-beta-files.json` in the `Live` folder keeps track of them.
+- To end the beta, build `1.1.0` and publish it on the launcher channel `beta` too. The launchers of testers then update to the live version, which also removes leftover beta files.
+
+---
+
+## Updating the Launcher Itself
+
+At every start, and with **Check**, the launcher looks for a newer version of itself. The player clicks **Update launcher**. The launcher downloads the program, compares it with the signed release, replaces itself and starts the new version. The old program is kept until the new one has opened its window, and is put back if that does not happen.
+
+Launcher releases have their own signing key, so that publishing client releases does not include the right to replace the launcher. Create it once with `keygen --out <folder>/launcher-key.json`, keep a backup, and put the public key into `LauncherUpdateKey` in `BlrClientUpdate.Launcher.csproj`. A launcher only accepts updates that are signed with the key it was built with.
+
+To publish a version, sign the program that the release workflow built:
+
+```powershell
+dotnet run --project src/BlrClientUpdate.Cli -- launcher-release --exe .\BLRC-Launcher-BETA.exe --version 1.1.0-beta.2 --channel beta --notes "What is new" --out .\launcher-out
+```
+
+Then upload the folder to the launcher update address with the same paths: first `v1/files/`, then `v1/<channel>/launcher.json`. Don't cache `launcher.json`. Launchers only install a newer version, so a bad release is replaced by publishing a higher version.
 
 ---
 

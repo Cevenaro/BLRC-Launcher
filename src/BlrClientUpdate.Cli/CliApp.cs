@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Cli;
@@ -70,6 +72,7 @@ public static class CliApp
                 "pubkey" => await ExecutePubkeyAsync(parsed, stdout, env).ConfigureAwait(false),
                 "add-server" => await ExecuteAddServerAsync(parsed, stdout, env).ConfigureAwait(false),
                 "scan" => await ExecuteScanAsync(parsed, stdout, ct).ConfigureAwait(false),
+                "launcher-release" => await ExecuteLauncherReleaseAsync(parsed, stdout, env, ct).ConfigureAwait(false),
                 "build-envelope" => await ExecuteBuildEnvelopeAsync(parsed, stdout, env, ct).ConfigureAwait(false),
                 "push" => await ExecutePushAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
                 "status" => await ExecuteStatusAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
@@ -197,6 +200,63 @@ public static class CliApp
         await stdout.WriteLineAsync(
                 $"Saved server '{saved.Name}' -> {saved.Url} (default: {(isDefault ? "yes" : "no")}) in {configPath}")
             .ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Signs a new launcher program and writes the files to host into a folder, with their final paths.</summary>
+    private static async Task<int> ExecuteLauncherReleaseAsync(
+        ParsedCommandLine cmd,
+        TextWriter stdout,
+        Func<string, string?> env,
+        CancellationToken ct)
+    {
+        const string Usage = "Usage: launcher-release --exe <file> --version <1.1.0-beta.2> --channel <beta|live> --out <dir> [--notes \"...\"] [--key <launcher-key.json>]";
+        cmd.EnsureAllowedOptions("launcher-release", ["--exe", "--version", "--channel", "--out", "--notes", "--key"]);
+        string exe = Path.GetFullPath(cmd.GetRequiredOption("--exe", Usage));
+        string output = Path.GetFullPath(cmd.GetRequiredOption("--out", Usage));
+        string channel = cmd.GetRequiredOption("--channel", Usage);
+        LauncherVersion version = LauncherVersion.Parse(cmd.GetRequiredOption("--version", Usage).TrimStart('v'));
+
+        // The launcher has its own key, next to the key for client releases.
+        string keyPath = cmd.GetOption("--key") ?? Path.Combine(
+            Path.GetDirectoryName(OperatorConfigStore.ResolveConfigFilePath(cmd.GetOption("--home"), env))!,
+            "launcher-key.json");
+        PublisherKeyFile key = Ed25519Signing.LoadKeyFile(keyPath);
+
+        // A wrong version would offer the same update again after every start. Only Windows can read it from the program.
+        string? exeVersion = OperatingSystem.IsWindows() ? FileVersionInfo.GetVersionInfo(exe).ProductVersion : null;
+        if (OperatingSystem.IsWindows() && exeVersion != version.ToString())
+        {
+            throw new CliUsageException($"'{exe}' is version '{exeVersion}', not '{version}'.");
+        }
+
+        string sha256 = await Sha256Helper.ComputeFileHexAsync(exe, ct).ConfigureAwait(false);
+        SignedLauncherRelease signed = SignedLauncherRelease.Create(
+            new LauncherRelease(
+                LauncherRelease.ReleaseKind,
+                LauncherRelease.CurrentFormat,
+                channel,
+                version.ToString(),
+                cmd.GetOption("--notes") ?? string.Empty,
+                ManifestSerializer.FormatTimestampUtc(DateTimeOffset.UtcNow),
+                new FileInfo(exe).Length,
+                sha256),
+            key);
+
+        string filePath = Path.Join(output, LauncherRelease.GetFilePath(sha256));
+        string manifestPath = Path.Join(output, LauncherRelease.GetManifestPath(channel));
+        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+        File.Copy(exe, filePath, overwrite: true);
+        WriteTextFileAtomically(manifestPath, JsonSerializer.Serialize(signed, ProtocolJson.Options));
+
+        await stdout.WriteLineAsync($"Signed launcher {version} for the channel '{channel}' (key {key.Fingerprint}).").ConfigureAwait(false);
+        await stdout.WriteLineAsync($"Upload first:  {filePath}").ConfigureAwait(false);
+        await stdout.WriteLineAsync($"Upload second: {manifestPath}").ConfigureAwait(false);
+        if (exeVersion is null)
+        {
+            await stdout.WriteLineAsync("The version inside the program was not checked, because this is not Windows.").ConfigureAwait(false);
+        }
+
         return 0;
     }
 
@@ -573,6 +633,7 @@ public static class CliApp
               blr-cu pubkey [--key <path>]
               blr-cu add-server <name> <admin-url> --token <token> [--default]
               blr-cu scan --live <patches-live-dir> [--blr-ini <path>] [--enforce-ini] [--no-auto-ini]
+              blr-cu launcher-release --exe <file> --version <1.1.0-beta.2> --channel <beta|live> --out <dir> [--notes "..."] [--key <launcher-key.json>]
               blr-cu build-envelope --live <patches-live-dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
               blr-cu push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
               blr-cu status [--server <url-or-name>] [--token <token>]
