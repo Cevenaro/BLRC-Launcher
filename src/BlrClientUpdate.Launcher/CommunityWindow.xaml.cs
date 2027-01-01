@@ -79,7 +79,7 @@ public partial class CommunityWindow : Window
             {
                 null => "Log in with your browser to go straight into the game when you press Play.",
                 { Linked: false } => "Link your game account on the site to go straight into the game when you press Play.",
-                _ => "Play takes you straight into the game on the US / AU server."
+                _ => "Your game account is linked."
             });
         LinkButton.Visibility = member is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
         AccountButton.Content = signingIn ? "Cancel" : member is null ? "Log in with browser" : "Log out";
