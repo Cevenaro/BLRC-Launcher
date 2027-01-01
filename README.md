@@ -99,13 +99,16 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the tests, builds the launcher with `build-launcher.ps1`, and publishes a GitHub release with `BLRC-Launcher.exe` (or `BLRC-Launcher-BETA.exe`), `SHA256SUMS.txt`, the install steps and the checksum.
 
-1. Set the new version in `Directory.Build.props`, the only place that holds it, then commit. The workflow stops when the tag does not match.
-2. Write the highlights in the tag message, then push the tag:
+1. Make the change on a branch from `beta` and open a pull request into `beta`. In the same pull request, raise the version in `Directory.Build.props`, the only place that holds it: `1.1.0-beta.1` becomes `1.1.0-beta.2`. Merge it when both checks are green.
+2. Tag the merged commit with the same version and push the tag. The tag message becomes the highlights. Without one, the highlights are the list of merged pull requests.
    ```bash
-   git tag -a v1.1.0-beta.1 -F highlights.md
-   git push origin v1.1.0-beta.1
+   git checkout beta && git pull
+   git tag -a v1.1.0-beta.2 -m "Fixes the server list"
+   git push origin v1.1.0-beta.2
    ```
-   A tag without a message gets the list of merged pull requests as its highlights.
+3. Check the [Releases](https://github.com/Cevenaro/BLRC-Launcher/releases) page after the workflow has finished. The workflow publishes nothing when a test fails or the tag does not match the version.
+
+Don't use GitHub's **Draft a new release** button. The workflow creates the release, and fails when there already is one.
 
 Launchers that are already installed offer the new version at their next start, see [Updating the Launcher Itself](#updating-the-launcher-itself).
 
@@ -140,7 +143,7 @@ At every start, and with **Check**, the launcher looks for a newer version of it
 
 Pushing a `v*` tag is all it takes to offer a version. Launchers only install a newer version, so replace a bad release by publishing a higher version.
 
-Whoever can publish a release here can replace the launcher of every player. In the repository settings, add a tag ruleset for `v*` that restricts creations, updates and deletions to repository admins, and turn on immutable releases, so that nobody can swap a published file.
+Whoever can publish a release here can replace the launcher of every player. In the repository settings, add a tag ruleset for `v*` that restricts creations, updates and deletions to the people who may release, and turn on immutable releases, so that nobody can swap a published file.
 
 ---
 
