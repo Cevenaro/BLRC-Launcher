@@ -127,6 +127,7 @@ public sealed class MapPackageTests
     [InlineData("StaticMesh", "MyKit.Walls.SM_Wall")]
     [InlineData("Texture2D", "WPN_AssaultRifle.Material.TX_Receivers_AR_3rd_dif")]
     [InlineData("Class", "FoxGameContent.FoxHeroPoseActorPlaceable")]
+    [InlineData("Texture2D", "CH_Camos.Camo.TX_Camo_49_Dif")] // In the Search and Destroy part of SDK maps.
     public void Parts_of_a_map_are_allowed(string kind, string path) => Assert.Null(Problem(Package("", ("World", "TheWorld"), (kind, path))));
 
     [Theory]

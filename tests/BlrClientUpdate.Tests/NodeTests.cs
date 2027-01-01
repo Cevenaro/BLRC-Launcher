@@ -220,8 +220,8 @@ public sealed class NodeTests : IDisposable
         Directory.CreateDirectory(Path.Combine(nodeMaps, "Known"));
         var node = new NodeInstallation(home);
 
-        Assert.Equal(["Tower"], node.FindNewMaps(live));
-        await node.CopyMapsAsync(live, ["Tower"]);
+        Assert.Equal(["Tower"], node.FindNewMaps(live).Select(static m => m.Name));
+        await node.CopyMapsAsync(node.FindNewMaps(live));
 
         Assert.Empty(node.FindNewMaps(live));
         Assert.Equal(
@@ -240,6 +240,36 @@ public sealed class NodeTests : IDisposable
                 File.WriteAllText(path, "x");
             }
         }
+    }
+
+    [Fact]
+    public async Task Maps_OfTheModsTabAreCopiedAndReplaced()
+    {
+        string live = Path.Combine(_dir, "Live"), home = Path.Combine(_dir, "node");
+        string nodeMaps = Path.Combine(home, "client", "FoxGame", "DLC", "PCConsole");
+        string files = Path.Combine(live, "Mods", "tower", "files");
+        string byHand = Path.Combine(nodeMaps, "TowerDLC");
+        foreach (string folder in new[] { files, byHand, Path.Combine(live, "Mods", ".download", "other", "files") })
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "FoxMapInfo.ini"), folder == byHand ? "changed by hand" : "approved");
+            File.WriteAllText(Path.Combine(folder, "Tower.upk"), "map");
+        }
+
+        File.WriteAllText(Path.Combine(files, "Tower.tfc"), "textures");
+        var node = new NodeInstallation(home);
+
+        NodeMap map = Assert.Single(node.FindNewMaps(live));
+        Assert.Equal(("tower", "TowerDLC"), (map.Name, map.Target));
+        await node.CopyMapsAsync([map]);
+        Assert.Empty(node.FindNewMaps(live));
+        Assert.Equal("approved", File.ReadAllText(Path.Combine(byHand, "FoxMapInfo.ini")));
+        Assert.False(File.Exists(Path.Combine(byHand, "Tower.tfc")));
+        Assert.Equal([byHand], Directory.GetDirectories(nodeMaps));
+
+        File.WriteAllText(Path.Combine(files, "Tower.upk"), "a new version");
+        await node.CopyMapsAsync(node.FindNewMaps(live));
+        Assert.Equal("a new version", File.ReadAllText(Path.Combine(byHand, "Tower.upk")));
     }
 
     [Fact]

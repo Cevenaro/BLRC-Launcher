@@ -90,7 +90,8 @@ public partial class MainWindow : Window
         FilesDataGrid.ItemsSource = _fileRows;
 
         _settings = _settingsService.Load();
-        ModsPage.Initialize(_community, _closed.Token);
+        ModsPage.Initialize(
+            _community, () => _isStockExeVerified ? CreateModService(GetSelectedServer().Host) : null, _closed.Token);
         ModsPage.MemberChanged += (_, _) => ShowCommunityMember();
         ServersPage.Saved += OnServersSaved;
         UpdateAddressPage.Saved += OnUpdateAddressSaved;
@@ -929,11 +930,13 @@ public partial class MainWindow : Window
 
     private ModService CreateModService(string serverHost) => new(_settings.Install, serverHost, _settings.EffectivePublisherKey);
 
-    private void OnModsClick(object sender, RoutedEventArgs e)
-        => new ModsWindow(CreateModService(GetSelectedServer().Host)) { Owner = this }.ShowDialog();
-
-    private static async Task MoveKnownMapsAsync(ModService mods)
+    private async Task MoveKnownMapsAsync(ModService mods)
     {
+        if (ModsPage.IsBusy)
+        {
+            return;     // The Mods tab is changing the same folders.
+        }
+
         try
         {
             await mods.RefreshAsync();
@@ -1426,7 +1429,7 @@ public partial class MainWindow : Window
 
         // Updates, another install folder and PLAY can change whether the game can skip its login screen.
         ShowCommunityMember();
-        ModsPage.IsEnabled = !_isLaunching;
+        ModsPage.IsEnabled = !_isLaunching && !_isApplyingUpdate;
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
         FindGameButton.IsEnabled = LocateButton.IsEnabled;
         FindGameButton.Visibility = _isStockExeVerified || _isVerifyingExe ? Visibility.Collapsed : Visibility.Visible;

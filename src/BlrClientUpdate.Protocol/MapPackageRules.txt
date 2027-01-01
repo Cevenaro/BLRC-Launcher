@@ -524,6 +524,7 @@ wpn_weapondepot
 wpn_zx_trash
 [objects]
 ch_camos.camo.tx_camo_23_dif
+ch_camos.camo.tx_camo_49_dif
 ch_camos.camo.tx_nocamo_dif
 ch_payload.mesh.sm_pl_weakpoint
 fox_pp.material.mi_pp_hvt
