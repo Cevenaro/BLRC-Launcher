@@ -273,6 +273,32 @@ public sealed class NodeTests : IDisposable
     }
 
     [Fact]
+    public async Task Maps_ThatFailAreNotTriedAgainByThemselves()
+    {
+        string live = Path.Combine(_dir, "Live"), home = Path.Combine(_dir, "node");
+        string nodeMaps = Path.Combine(home, "client", "FoxGame", "DLC", "PCConsole");
+        Directory.CreateDirectory(nodeMaps);
+        foreach (string id in new[] { "arena", "tower" })
+        {
+            string files = Path.Combine(live, "Mods", id, "files");
+            Directory.CreateDirectory(files);
+            File.WriteAllText(Path.Combine(files, "FoxMapInfo.ini"), "x");
+            File.WriteAllText(Path.Combine(files, $"{id}.upk"), "map");
+        }
+
+        string blocker = Path.Combine(nodeMaps, "arena");
+        File.WriteAllText(blocker, "a file where the folder belongs");
+        var node = new NodeInstallation(home);
+
+        Assert.NotEmpty(await node.TryCopyMapsAsync(node.FindUntriedMaps(live)));
+        Assert.Equal(["arena"], node.FindNewMaps(live).Select(static m => m.Name));
+        File.Delete(blocker);
+        Assert.Empty(node.FindUntriedMaps(live));
+        Assert.Empty(await node.TryCopyMapsAsync(node.FindNewMaps(live)));
+        Assert.Empty(node.FindNewMaps(live));
+    }
+
+    [Fact]
     public void Installation_ReadsItsPageAndVersion()
     {
         var node = new NodeInstallation(_dir);

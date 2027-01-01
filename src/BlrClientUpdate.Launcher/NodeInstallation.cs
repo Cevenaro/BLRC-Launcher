@@ -29,6 +29,8 @@ public sealed class NodeInstallation
     // The server copy of the game leaves these out too (clientpack.py).
     private static readonly string[] NotForServers = [".tfc", ".wem", ".bnk", ".pck"];
 
+    private readonly HashSet<NodeMap> _failedMaps = [];
+
     public NodeInstallation(string? home = null)
     {
         Home = home ?? DefaultHome;
@@ -222,6 +224,30 @@ public sealed class NodeInstallation
                               copy.Length == original.Length && copy.LastWriteTimeUtc == original.LastWriteTimeUtc);
     }
 
+    /// <summary>The new maps that no copy has failed for yet.</summary>
+    public IReadOnlyList<NodeMap> FindUntriedMaps(string liveRoot) => [.. FindNewMaps(liveRoot).Where(m => !_failedMaps.Contains(m))];
+
+    /// <summary>Copies each map, also when another one fails. Returns what went wrong, or an empty text.</summary>
+    public async Task<string> TryCopyMapsAsync(IReadOnlyList<NodeMap> maps, CancellationToken ct = default)
+    {
+        string problem = string.Empty;
+        foreach (NodeMap map in maps)
+        {
+            try
+            {
+                await CopyMapsAsync([map], ct);
+                _failedMaps.Remove(map);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _failedMaps.Add(map);
+                problem = ex.Message;
+            }
+        }
+
+        return problem;
+    }
+
     public Task CopyMapsAsync(IReadOnlyList<NodeMap> maps, CancellationToken ct = default) => Task.Run(
         () =>
         {
@@ -238,6 +264,11 @@ public sealed class NodeInstallation
                     string copy = Path.Combine(staging, Path.GetRelativePath(map.Source, file));
                     Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                     File.Copy(file, copy);
+                }
+
+                if (!IsSame(map.Source, staging))
+                {
+                    throw new IOException($"{map.Name} changed while it was copied.");
                 }
 
                 // The node never sees half a map pack. A server that uses the old one keeps it: this move then fails.
