@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -228,6 +229,37 @@ public sealed class ModTests : IDisposable
     }
 
     [Fact]
+    public async Task A_hosted_match_uses_only_unchanged_mods_without_conflict()
+    {
+        SignedMod first = (await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!;
+        SignedMod twin = (await PushAsync(Bake("Crossroads", "bake2", "other"), "crossroads-two")).Signed!;
+        SignedMod other = (await PushAsync(Bake("Harbor", "bake"), "harbor")).Signed!;
+        ModService service = Service();
+        List((first, "approved"), (twin, "approved"), (other, "approved"));
+        await service.RefreshAsync();
+        foreach (string id in (string[])["crossroads", "crossroads-two", "harbor"])
+        {
+            await service.InstallAsync(id);
+        }
+
+        IReadOnlyList<ModDescriptor> menu = await service.ListForMenuAsync();
+        Assert.Equal(["crossroads", "harbor"], menu.Select(static m => m.Id));
+        Assert.Matches("^N\\|crossroads\\|Crossroads\nF\\|crossroads\\|FoxMapInfo.ini\\|[0-9]+\\|[0-9a-f]{64}\nN\\|harbor", ModService.MenuLines(menu));
+
+        using (HostedMods open = await service.OpenAsync(["harbor", "crossroads"], default))
+        {
+            Assert.Equal([(31, "Harbor"), (32, "Crossroads")], open.Maps.Select(static m => (m.Index, m.Package)));
+            Assert.ThrowsAny<IOException>(() => File.WriteAllText(Installed("Crossroads.upk"), "changed"));
+        }
+
+        File.AppendAllText(Installed("Crossroads.upk"), "changed");
+        Assert.Contains("Crossroads.upk", (await Assert.ThrowsAsync<InvalidDataException>(() => service.OpenAsync(["harbor", "crossroads"], default))).Message);
+        File.AppendAllText(Installed("FoxMapInfo.ini"), "changed");
+        List((first, "approved"), (other, "blocked"));
+        Assert.Empty(await service.ListForMenuAsync());
+    }
+
+    [Fact]
     public async Task Known_maps_that_were_copied_by_hand_move_to_the_mods()
     {
         List(((await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!, "approved"));
@@ -270,6 +302,156 @@ public sealed class ModTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "game", "FoxGame", "CookedPCConsole", "MyMap.upk"), "game");
         Assert.Contains("name of a game file", (await service.InspectAsync()).Single().Text);
     }
+
+    [Fact]
+    public void The_id_of_a_custom_map_is_the_same_on_the_main_server()
+        => Assert.Equal("local-6e92a9c61bc20ba2b3b6669810bc405e", ModRules.CustomId(
+        [
+            new ModFile("Mymap.upk", 100, new string('2', 64)),
+            new ModFile("FoxMapInfo.ini", 545, new string('1', 64)),
+            new ModFile("BaseTextures_Mymap.tfc", 200, new string('3', 64))
+        ]));
+
+    [Fact]
+    public async Task A_custom_map_is_installed_only_when_the_player_trusts_it()
+    {
+        SignedMod approved = (await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!;
+        List((approved, "approved"));
+        ModService service = Service();
+        await service.RefreshAsync();
+        await service.InstallAsync("crossroads");
+        string folder = Bake("MyMap", "own"), mods = Path.Combine(_root, "game", "Mods");
+
+        Assert.Null(await service.AddCustomMapAsync(Path.Combine(folder, "FoxMapInfo.ini"), static _ => false));
+        Assert.Equal(["crossroads"], (await service.ListForMenuAsync()).Select(static m => m.Id));
+
+        ModDescriptor mod = (await service.AddCustomMapAsync(Path.Combine(folder, "FoxMapInfo.ini"), static m => m.Name == "MyMap"))!;
+        Assert.Equal(["FoxMapInfo.ini", "BaseTextures_MyMap.tfc", "MyMap.upk"], mod.Files.Select(static f => f.Path));
+        Assert.Equal([(ModState.Ready, "Crossroads"), (ModState.Unverified, "MyMap")], (await service.InspectAsync()).Select(static r => (r.State, r.Mod!.Name)));
+        IReadOnlyList<ModDescriptor> menu = await service.ListForMenuAsync();
+        Assert.Equal(["crossroads", mod.Id], menu.Select(static m => m.Id));
+        Assert.Null(MenuMod.Of(menu[0]).Custom);
+        Assert.Equal(mod.Id, ModRules.Parse(MenuMod.Of(menu[1]).Custom!).Id);
+        Assert.Empty(await service.FindProblemsAsync([mod.Id, "crossroads"]));
+        (await service.OpenAsync([mod.Id], default)).Dispose();
+
+        string installed = Path.Combine(mods, mod.Id, "files", "BaseTextures_MyMap.tfc"), text = File.ReadAllText(installed);
+        File.WriteAllText(installed, "T" + text[1..]);
+        Assert.Contains("Add the map again", (await Assert.ThrowsAsync<InvalidDataException>(() => service.OpenAsync([mod.Id], default))).Message);
+        Assert.Equal(ModState.Problem, (await service.InspectAsync())[1].State);
+        await service.AddCustomMapAsync(Path.Combine(folder, "FoxMapInfo.ini"), static _ => true);
+        Assert.Equal(ModState.Unverified, (await service.InspectAsync())[1].State);
+
+        _site.Stop();
+        Assert.Empty(await Service().FindProblemsAsync([mod.Id]));
+        Assert.Equal([mod.Id], (await Service().ListForMenuAsync()).Select(static m => m.Id));
+        Assert.Contains("Get the map from the player who made it", Assert.Single(await Service().FindProblemsAsync(["local-" + new string('0', 32)])));
+        string descriptor = Path.Combine(mods, mod.Id, "mod.json");
+        File.WriteAllText(descriptor, File.ReadAllText(descriptor).Replace("BaseTextures_MyMap.tfc", "BaseTextures_MyMap2.tfc"));
+        Assert.Empty(await Service().ListForMenuAsync());
+    }
+
+    [Fact]
+    public async Task A_custom_map_folder_made_by_hand_is_checked_too()
+    {
+        List();
+        ModService service = Service();
+        await service.RefreshAsync();
+        ModDescriptor mod = (await service.AddCustomMapAsync(Path.Combine(Bake("MyMap", "own"), "FoxMapInfo.ini"), static _ => true))!;
+        string mods = Path.Combine(_root, "game", "Mods");
+        string Copy(string file, byte[] content)
+        {
+            ModFile[] files = [.. mod.Files.Select(f => f.Path == file ? new ModFile(file, content.Length, Sha256Helper.ComputeHex(content)) : f)];
+            ModDescriptor copy = mod with { Id = ModRules.CustomId(files), Files = files };
+            string folder = Path.Combine(mods, copy.Id, "files");
+            Directory.CreateDirectory(folder);
+            foreach (ModFile f in files)
+            {
+                File.Copy(Path.Combine(mods, mod.Id, "files", f.Path), Path.Combine(folder, f.Path));
+            }
+
+            File.WriteAllBytes(Path.Combine(folder, file), content);
+            File.WriteAllText(Path.Combine(mods, copy.Id, "mod.json"), JsonSerializer.Serialize(copy, ProtocolJson.Options));
+            return copy.Id;
+        }
+
+        string same = Copy("MyMap.upk", MapPackageTests.Package("", ("World", "TheWorld"))),
+            script = Copy("MyMap.upk", MapPackageTests.Package("", ("World", "TheWorld"), ("Function", "MyMap.Start"))),
+            settings = Copy("FoxMapInfo.ini", [.. File.ReadAllBytes(Path.Combine(mods, mod.Id, "files", "FoxMapInfo.ini")), .. "[Engine.Engine]\r\nX=1\r\n"u8]);
+        Assert.Empty(await service.FindProblemsAsync([mod.Id, same]));
+        Assert.Contains("Refused. MyMap.upk contains script code", Assert.Single(await service.FindProblemsAsync([script])));
+        Assert.Contains("Refused. FoxMapInfo.ini contains more than a map list", Assert.Single(await service.FindProblemsAsync([settings])));
+        Assert.DoesNotContain(await service.ListForMenuAsync(), m => m.Id == script || m.Id == settings);
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.OpenAsync([script], default));
+    }
+
+    [Fact]
+    public async Task Another_version_of_a_custom_map_has_another_id()
+    {
+        List((((await PushAsync(Bake("Crossroads", "bake"), "crossroads")).Signed!), "approved"));
+        ModService service = Service();
+        await service.RefreshAsync();
+        await service.InstallAsync("crossroads");
+        Task<ModDescriptor?> Add(string folder) => service.AddCustomMapAsync(Path.Combine(folder, "FoxMapInfo.ini"), static _ => true);
+        Assert.Contains("Download Crossroads", (await Assert.ThrowsAsync<InvalidDataException>(() => Add(Bake("Crossroads", "copy")))).Message);
+
+        ModDescriptor first = (await Add(Bake("MyMap", "one")))!, second = (await Add(Bake("MyMap", "two", "new")))!, own = (await Add(Bake("Crossroads", "own", "own")))!;
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Empty(await service.FindProblemsAsync([first.Id, second.Id, own.Id]));
+        IReadOnlyList<ModDescriptor> menu = await service.ListForMenuAsync();
+        Assert.Equal(2, menu.Count);
+        Assert.Equal("crossroads", menu[0].Id);
+        Assert.Contains(await service.InspectAsync(), r => r.Id == own.Id && r.Text.Contains("Crossroads has the same file names"));
+    }
+
+    [Fact]
+    public async Task A_zip_file_gives_only_the_files_of_one_map()
+    {
+        List();
+        ModService service = Service();
+        await service.RefreshAsync();
+        string folder = Bake("MyMap", "own"), zip = Path.Combine(_root, "map.zip");
+        void Pack(string parent, params (string Name, string Text)[] extra)
+        {
+            File.Delete(zip);
+            using ZipArchive archive = ZipFile.Open(zip, ZipArchiveMode.Create);
+            foreach (string file in Directory.EnumerateFiles(folder))
+            {
+                archive.CreateEntryFromFile(file, parent + Path.GetFileName(file));
+            }
+
+            foreach ((string name, string text) in extra)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                writer.Write(text);
+            }
+        }
+
+        Task<ModDescriptor?> Add(string path) => service.AddCustomMapAsync(path, static _ => true);
+        async Task<string> Refused() => (await Assert.ThrowsAnyAsync<Exception>(() => Add(zip))).Message;
+
+        string id = (await Add(Path.Combine(folder, "FoxMapInfo.ini")))!.Id;
+        Pack("FoxGame/DLC/PCConsole/MyMapDLC/", ("MyMap.bat", "start"), ("FoxGame/DLC/PCConsole/MyMapDLC/readme.txt", "text"), ("../MyMap_X.upk", "x"), ("Binaries/MyMap_Y.upk", "y"));
+        Assert.Equal(id, (await Add(zip))!.Id);
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(_root, "game", "Mods", id, "files")).Length);
+        Assert.Empty(Directory.EnumerateFiles(_root, "MyMap_*.upk", SearchOption.AllDirectories));
+        Pack("", ("other/FoxMapInfo.ini", ""));
+        Assert.Contains("more than one map", await Refused());
+        Pack("", ("My Map.upk", ""));
+        Assert.Contains("'My Map.upk' is not allowed", await Refused());
+        Pack("", ("MyMap_Gun.upk", "not a package"));
+        Assert.Contains("MyMap_Gun.upk", await Refused());
+        File.WriteAllText(zip, "not a zip");
+        await Assert.ThrowsAsync<InvalidDataException>(() => Add(zip));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(_root, "game", "Mods", ".download")));
+        Assert.Contains("cannot start with", (await PushAsync(folder, id)).Output);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"menu_mods"}""", PipeMessageKind.MenuMods)]
+    [InlineData("""{"type":"menu_mods","ids":[]}""", PipeMessageKind.Invalid)]
+    public void The_question_for_the_create_menu_has_no_fields(string message, PipeMessageKind kind)
+        => Assert.Equal(kind, LoginPipeServer.TryParseMessage(Encoding.UTF8.GetBytes(message)).Kind);
 
     [Theory]
     [InlineData("""{"type":"mods","ids":["a-1","b"]}""", true)]

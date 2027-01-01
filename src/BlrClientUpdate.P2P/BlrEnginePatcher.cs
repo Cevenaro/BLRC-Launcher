@@ -47,6 +47,7 @@ public sealed class BlrEnginePatcher
     public const uint UGameEngineExec = 0x0071CB40;
     public const byte GEngineFExec = 0x3C;
     public const uint GEngineDlcManager = 0x6F4;
+    public const uint InstallDlcSlot = 0x134;
     public const uint GEngineLastUrl = 0x638;
     public const uint GEngineCreateNetDriverSlot = 0x18C;
     public const uint NetDriverInitListenSlot = 0x14C;
@@ -560,6 +561,57 @@ public sealed class BlrEnginePatcher
         ms.WriteByte(0xA1); WriteU32(ms, GEngine);
         ms.Write([0x8B, 0xB0]); WriteU32(ms, GEngineDlcManager);
         CallEvent(ms.ToArray(), nameIndex);
+    }
+
+    /// <summary>Loads one mod with exactly these files (<c>InstallDLC</c> of the game's content manager).</summary>
+    public void InstallMod(string name, string folder, IReadOnlyList<string> files)
+    {
+        const int contentSize = 0x4C;
+        var data = new MemoryStream();
+        data.Write(new byte[contentSize]);
+        uint At(long offset) => BaseAddress + JobDataOffset + (uint)offset;
+
+        byte[] Array(uint address, int count)
+        {
+            byte[] raw = new byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(raw, count == 0 ? 0 : address);
+            BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(4), count);
+            BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(8), count);
+            return raw;
+        }
+
+        byte[] Text(string text)
+        {
+            uint address = At(data.Position);
+            data.Write(Encoding.Unicode.GetBytes(text + "\0\0"));
+            return Array(address, text.Length + 1);
+        }
+
+        byte[] Texts(IEnumerable<string> texts)
+        {
+            byte[][] items = [.. texts.Select(Text)];
+            data.Write(new byte[-data.Position & 3]);
+            uint address = At(data.Position);
+            data.Write([.. items.SelectMany(static i => i)]);
+            return Array(address, items.Length);
+        }
+
+        byte[] content = new byte[contentSize];
+        content[0] = 1;
+        Text(name).CopyTo(content, 0x10);
+        Text(folder).CopyTo(content, 0x28);
+        Texts(files.Where(static f => f.EndsWith(".upk", StringComparison.OrdinalIgnoreCase))).CopyTo(content, 0x34);
+        Texts(files.Where(static f => !f.EndsWith(".upk", StringComparison.OrdinalIgnoreCase))).CopyTo(content, 0x40);
+        data.Position = 0;
+        data.Write(content);
+
+        using var code = new MemoryStream(32);
+        code.WriteByte(0xA1); WriteU32(code, GEngine);
+        code.Write([0x8B, 0x88]); WriteU32(code, GEngineDlcManager); // mov ecx, [eax + DLCManager]
+        code.WriteByte(0x68); WriteU32(code, At(0));
+        code.Write([0x8B, 0x01, 0xFF, 0x90]); WriteU32(code, InstallDlcSlot); // mov eax, [ecx]; call [eax + slot]
+        code.WriteByte(0xC3);
+        RunJob(code.ToArray(), data.ToArray(), TimeSpan.FromSeconds(60));
     }
 
     public byte[] CallOnGame(int nameIndex, int gameOffset, byte[]? parms = null, TimeSpan? timeout = null)

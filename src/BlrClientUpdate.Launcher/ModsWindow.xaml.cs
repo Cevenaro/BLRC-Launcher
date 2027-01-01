@@ -2,6 +2,8 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
+using BlrClientUpdate.Protocol;
+using Microsoft.Win32;
 
 namespace BlrClientUpdate.Launcher;
 
@@ -35,7 +37,7 @@ public partial class ModsWindow : Window
         IReadOnlyList<string> moved = await _mods.MoveKnownMapsAsync(_closed.Token);
         IReadOnlyList<InstalledMod> installed = await Task.Run(() => _mods.InspectAsync(_closed.Token));
         InstalledGrid.ItemsSource = installed.OrderBy(static m => m.State == ModState.Ready).Select(static m => m.Folder is null
-            ? Row(m.Id, m.Mod, m.Text, Colour(m.State))
+            ? Row(m.Id, m.Mod, m.Text, Colour(m.State)) with { Version = ModRules.IsCustom(m.Id) ? m.Id.Substring(ModRules.CustomPrefix.Length, 8) : m.Mod?.Version ?? "" }
             : Row(string.Empty, m.Mod, m.Text, Colour(m.State)) with { Name = m.Mod?.Name ?? Path.GetFileName(m.Folder), Version = "", Folder = m.Folder }).ToList();
         BrowseGrid.ItemsSource = _mods.Listed.Where(static m => m.Approved)
             .Select(m => Row(m.Mod.Id, m.Mod, installed.FirstOrDefault(i => i.Id == m.Mod.Id) switch
@@ -56,7 +58,7 @@ public partial class ModsWindow : Window
         _ => "#FBBF24"
     };
 
-    private static ModRow Row(string id, Protocol.ModDescriptor? mod, string state, string colour)
+    private static ModRow Row(string id, ModDescriptor? mod, string state, string colour)
         => new(id, mod?.Name ?? id, mod?.Version ?? "", mod is null ? "" : $"{mod.Size / 1048576.0:0} MB", mod?.Author ?? "",
             mod is null ? "" : string.Join(", ", mod.Maps.SelectMany(static m => m.Modes).Distinct()), state, colour);
 
@@ -85,6 +87,26 @@ public partial class ModsWindow : Window
         });
     }
 
+    private async void OnAddClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select a custom map",
+            Filter = $"Map (*.zip, {ModRules.MapInfoFile})|*.zip;{ModRules.MapInfoFile}"
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        await RunAsync("Checking the map...", async () =>
+        {
+            ModDescriptor? added = await Task.Run(() => _mods.AddCustomMapAsync(dialog.FileName, mod => Dispatcher.Invoke(() => new CustomMapWarningWindow(mod.Name) { Owner = this }.ShowDialog() == true), _closed.Token));
+            await RefreshAsync();
+            StatusText.Text = added is null ? "The map was not added." : $"{added.Name} was added. Create a private server in the game to play it.";
+        });
+    }
+
     private async void OnInstallClick(object sender, RoutedEventArgs e)
     {
         if (BrowseGrid.SelectedItem is not ModRow row)
@@ -109,7 +131,7 @@ public partial class ModsWindow : Window
 
     private async Task RunAsync(string status, Func<Task> work)
     {
-        InstallButton.IsEnabled = RemoveButton.IsEnabled = false;
+        InstallButton.IsEnabled = RemoveButton.IsEnabled = AddButton.IsEnabled = false;
         StatusText.Text = status;
         try
         {
@@ -127,13 +149,13 @@ public partial class ModsWindow : Window
         {
             StatusText.Text = $"The files cannot be changed. Close the game and try again. ({ex.Message})";
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or ManifestVerificationException)
         {
             StatusText.Text = ex.Message;
         }
         finally
         {
-            InstallButton.IsEnabled = RemoveButton.IsEnabled = true;
+            InstallButton.IsEnabled = RemoveButton.IsEnabled = AddButton.IsEnabled = true;
         }
     }
 }

@@ -722,6 +722,13 @@ public partial class MainWindow : Window
             helper.ModsSupported = true;
             return ids.Count == 0 ? [] : mods.FindProblemsAsync(ids).GetAwaiter().GetResult();
         };
+        helper.OpenMods = mods.OpenAsync;
+        pipe.ListMenuMods = () =>
+        {
+            IReadOnlyList<ModDescriptor> menu = mods.ListForMenuAsync().GetAwaiter().GetResult();
+            helper.SetMenuModsAsync([.. menu.Select(MenuMod.Of)]).GetAwaiter().GetResult();
+            return ModService.MenuLines(menu);
+        };
         pipe.Start();
         return pipe;
     }
