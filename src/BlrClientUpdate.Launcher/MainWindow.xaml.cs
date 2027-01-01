@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         if (BlrConstants.Version.IsBeta)
         {
             BetaBar.Visibility = Visibility.Visible;
-            Height = Math.Min(Height + 56, SystemParameters.WorkArea.Height);
+            Height = Math.Min(Height + 90, SystemParameters.WorkArea.Height);
         }
 
         FilesDataGrid.ItemsSource = _fileRows;

@@ -52,14 +52,11 @@ function Find-Element([int]$ProcessId, [string]$Property, [string]$Value) {
     }
 }
 
-# The OK button of a message box. "Name" alone also finds its text on some Windows versions.
-function Find-Ok([int]$ProcessId) {
-    $automation = [System.Windows.Automation.AutomationElement]
-    $wanted = [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, $ProcessId),
-        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, 'OK'),
-        [System.Windows.Automation.PropertyCondition]::new($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))
-    $automation::RootElement.FindFirst('Descendants', $wanted)
+# PowerShell 7 sees the button of a message box as a plain window without a click action, so it gets a click message.
+Add-Type -Namespace Win32 -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+function Close-MessageBox($OkButton) {
+    $click = 0xF5
+    [Win32.Native]::PostMessage([IntPtr]$OkButton.Current.NativeWindowHandle, $click, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 }
 
 function Invoke-Button($Element) {
@@ -119,10 +116,10 @@ try {
         Assert ($box.Height -gt 15 -and $window.Contains($box)) "$id is fully visible ($box)"
     }
     Invoke-Button $button
-    $ok = Wait-Until { Find-Ok $first.Id } 'the message about the damaged download'
+    $ok = Wait-Until { Find-Element $first.Id Name OK } 'the message about the damaged download'
     Save-Screenshot '2-damaged-download-refused'
     Assert ((Get-Hash $app) -eq $oldHash) 'a damaged download does not replace the launcher'
-    Invoke-Button $ok
+    Close-MessageBox $ok
 
     # --- 2. New launcher that closes at once ---
     Publish-Launcher "$stub\out\stub.exe" '90.0.0-beta.2'
@@ -131,10 +128,10 @@ try {
     Start-Process -FilePath $app
     $first = Wait-Until { Get-Launchers | Select-Object -First 1 } 'the launcher'
     Invoke-Button (Wait-Until { Find-Element $first.Id AutomationId LauncherUpdateButton } 'the launcher update button')
-    $ok = Wait-Until { Find-Ok $first.Id } 'the message about the new launcher that closed'
+    $ok = Wait-Until { Find-Element $first.Id Name OK } 'the message about the new launcher that closed'
     Save-Screenshot '3-broken-launcher-rolled-back'
     Assert ((Get-Hash $app) -eq $oldHash) 'the old launcher is back after the new one closed at once'
-    Invoke-Button $ok
+    Close-MessageBox $ok
     $first.CloseMainWindow() | Out-Null
     Wait-Until { -not (Get-Launchers) } 'the launcher to close' | Out-Null
 
