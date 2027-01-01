@@ -149,12 +149,26 @@ public sealed class NodeTests : IDisposable
 
         NodeHealth? health = await client.GetHealthAsync();
         Assert.Equal(("Mine", false, 2, 5), (health!.Name, health.SetupComplete, health.ServersRunning, health.PlayersOnline));
+        Assert.Null(health.Nat);
         await client.CreateOwnerAsync("code", "dana", "a long password");
-        await client.SaveSettingsAsync(new NodeSettings("Mine", "AU", "203.0.113.5", 3));
+        await client.SaveSettingsAsync(new NodeSettings("Mine", "AU", "203.0.113.5", 3, true));
         Assert.Equal("AB12", (await client.GetOnboardingAsync()).Code);
 
         Assert.Equal("""POST {"code":"code","username":"dana","password":"a long password"}""", node.Requests["/api/setup/owner"]);
-        Assert.Equal("""PUT {"name":"Mine","region":"AU","public_host":"203.0.113.5","max_servers":3}""", node.Requests["/api/settings"]);
+        Assert.Equal("""PUT {"name":"Mine","region":"AU","public_host":"203.0.113.5","max_servers":3,"nat_enabled":true}""", node.Requests["/api/settings"]);
+    }
+
+    [Fact]
+    public async Task Panel_SwitchesNatTraversal()
+    {
+        var node = new FakeWeb();
+        node.Json("http://127.0.0.1:5176/api/health", new { name = "Mine", setup_complete = true, nat = new { enabled = true, supported = false, error = "", players = 0 } });
+        node.Json("http://127.0.0.1:5176/api/settings", new { ok = true });
+        using var client = new NodePanelClient(new Uri("http://127.0.0.1:5176/"), node);
+
+        Assert.Equal(new NodeNat(true, false, ""), (await client.GetHealthAsync())!.Nat);
+        await client.SetNatAsync(false);
+        Assert.Equal("""PUT {"nat_enabled":false}""", node.Requests["/api/settings"]);
     }
 
     [Fact]

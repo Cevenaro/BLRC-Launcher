@@ -14,13 +14,22 @@ public sealed record NodeHealth(
     [property: JsonPropertyName("connected")] bool Connected,
     [property: JsonPropertyName("servers_running")] int ServersRunning,
     [property: JsonPropertyName("servers_total")] int ServersTotal,
-    [property: JsonPropertyName("players_online")] int PlayersOnline);
+    [property: JsonPropertyName("players_online")] int PlayersOnline,
+    [property: JsonPropertyName("nat")] NodeNat? Nat = null);
+
+/// <summary>NAT traversal. A node before v1.11 doesn't send this.</summary>
+/// <param name="Supported">The connected Main Server lists the node's game servers for it.</param>
+public sealed record NodeNat(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("supported")] bool Supported,
+    [property: JsonPropertyName("error")] string Error);
 
 public sealed record NodeSettings(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("region")] string Region,
     [property: JsonPropertyName("public_host")] string PublicHost,
-    [property: JsonPropertyName("max_servers")] int MaxServers);
+    [property: JsonPropertyName("max_servers")] int MaxServers,
+    [property: JsonPropertyName("nat_enabled")] bool NatEnabled);
 
 /// <summary><c>idle</c>, <c>waiting</c>, <c>approved</c> or <c>error</c>.</summary>
 public sealed record NodeOnboarding(
@@ -69,6 +78,9 @@ public sealed class NodePanelClient : IDisposable
 
     public Task SaveSettingsAsync(NodeSettings settings, CancellationToken ct = default) =>
         SendAsync<JsonElement>(HttpMethod.Put, "api/settings", settings, ct);
+
+    public Task SetNatAsync(bool enabled, CancellationToken ct = default) =>
+        SendAsync<JsonElement>(HttpMethod.Put, "api/settings", new { nat_enabled = enabled }, ct);
 
     public Task<NodeOnboarding> GetOnboardingAsync(CancellationToken ct = default) =>
         SendAsync<NodeOnboarding>(HttpMethod.Get, "api/onboarding", null, ct);
