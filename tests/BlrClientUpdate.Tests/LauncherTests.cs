@@ -279,6 +279,19 @@ public sealed class LauncherTests : IDisposable
             hasProxy, "au-main.blr-au.com", "US / AU", userArgs, autoLogin: true));
     }
 
+    [Fact]
+    public void CanSkipLoginScreen_LooksForTheOptionInTheInstalledDll()
+    {
+        Assert.False(GameLauncher.CanSkipLoginScreen(string.Empty));
+        Assert.False(GameLauncher.CanSkipLoginScreen(_tempDir));
+        string win32 = Directory.CreateDirectory(Path.Combine(_tempDir, "Binaries", "Win32")).FullName;
+        string dll = Path.Combine(win32, "dinput8.dll");
+        File.WriteAllBytes(dll, [1, .. Encoding.Unicode.GetBytes("scopefix\0"), 2]);
+        Assert.False(GameLauncher.CanSkipLoginScreen(_tempDir));
+        File.WriteAllBytes(dll, [1, .. Encoding.Unicode.GetBytes("scopefix\0autologin\0"), 2]);
+        Assert.True(GameLauncher.CanSkipLoginScreen(_tempDir));
+    }
+
     [Theory]
     [InlineData(0.5, "-scopefix=0.5")]
     [InlineData(0.8, "-scopefix=0.8")]

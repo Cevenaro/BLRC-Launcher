@@ -79,6 +79,23 @@ public static class GameLauncher
     }
 
     /// <summary>
+    /// Returns whether the installed <c>dinput8.dll</c> knows <c>-autologin</c>. Older ones only fill in the login boxes.
+    /// </summary>
+    public static bool CanSkipLoginScreen(string liveRoot)
+    {
+        try
+        {
+            return HasProxyDll(liveRoot) &&
+                File.ReadAllBytes(Path.Combine(liveRoot, "Binaries", "Win32", "dinput8.dll")).AsSpan()
+                    .IndexOf(Encoding.Unicode.GetBytes("autologin")) >= 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Probes TCP reachability of <paramref name="target"/> (<c>host</c> or <c>host:port</c>, default port <c>9000</c>).
     /// </summary>
     public static async Task<bool> CheckServerOnlineAsync(

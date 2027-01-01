@@ -222,7 +222,6 @@ public partial class MainWindow : Window
         }
 
         PopulateServerCombo();
-        ShowCommunityMember();
         RefreshActionStates();
     }
 
@@ -261,6 +260,8 @@ public partial class MainWindow : Window
         {
             null => "Log in with your browser to go straight into the game, or press PLAY and sign in inside the game.",
             { Linked: false } => $"Logged in as {member.Name}. Link your game account to go straight into the game.",
+            _ when !GameLauncher.CanSkipLoginScreen(_settings.Install) =>
+                $"Logged in as {member.Name}. Your game files can't skip the login screen yet. PLAY fills in your login, then click LOGIN.",
             _ => $"Logged in as {member.Name}. PLAY takes you straight into the game on the US / AU server."
         };
         CommunityButton.Content = member is null ? "Log in & Mods..." : "Account & Mods...";
@@ -1400,6 +1401,8 @@ public partial class MainWindow : Window
         bool busyWithWriteOrLaunch = _isApplyingUpdate || _isLaunching || _isGameRunning;
         bool busyWithInstallOrServer = busyWithWriteOrLaunch || hostingActive;
 
+        // Updates, another install folder and PLAY can change whether the game can skip its login screen.
+        ShowCommunityMember();
         CommunityButton.IsEnabled = !_isLaunching;
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
         SettingsButton.IsEnabled = !busyWithInstallOrServer;
