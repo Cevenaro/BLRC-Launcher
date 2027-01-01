@@ -280,7 +280,17 @@
                                       SelectionChanged="OnServerSelectionChanged" />
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Ellipse x:Name="ServerReachabilityDot" Style="{StaticResource StatusDot}" />
-                                <TextBlock x:Name="ServerReachabilityText" Text="Checking" Style="{StaticResource HintText}" FontSize="13" />
+                                <TextBlock x:Name="ServerReachabilityText" Text="Checking" Style="{StaticResource HintText}" FontSize="13" VerticalAlignment="Center" />
+                                <Border x:Name="PlayersOnlineBox"
+                                        Background="{StaticResource BgCardBrush}"
+                                        BorderBrush="{StaticResource BorderPanelBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="2"
+                                        Padding="9,3"
+                                        Margin="14,0,0,0"
+                                        Visibility="Collapsed">
+                                    <TextBlock x:Name="PlayersOnlineText" Style="{StaticResource HintText}" FontSize="13" />
+                                </Border>
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
