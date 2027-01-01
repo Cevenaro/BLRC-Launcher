@@ -77,6 +77,23 @@ dotnet run --project src/BlrClientUpdate.Server/BlrClientUpdate.Server.csproj
 
 ---
 
+## Publishing a Map Mod
+
+`mod-push` signs a map that the SDK baked for v1.40 and uploads its files to a Cloudflare R2 bucket as `files/<sha256>`.
+It refuses packages with script code, weapons, characters or menus. The rules are in `src/BlrClientUpdate.Protocol/MapPackageRules.txt`.
+Create an R2 API token with write access to this bucket only, and set it in the shell:
+
+```bash
+export BLR_CU_R2_URL="https://<account id>.r2.cloudflarestorage.com/<bucket>"
+export BLR_CU_R2_KEY_ID="<access key id>" BLR_CU_R2_SECRET="<secret access key>"
+dotnet run --project src/BlrClientUpdate.Cli -- mod-push --folder ./CrossroadsDLC --id crossroads --name Crossroads --version 1.0.0 --author "<player name>"
+```
+
+Then run `tools/admin.py mod-add crossroads.signed.json <login of the author>` on the main server. The main server, the
+nodes and the launcher accept a mod only with a signature of the pinned publisher key, and check the SHA-256 of every file.
+
+---
+
 ## Building `BLRC Launcher.exe` (Windows x64)
 
 Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`), and Python and git for the server behind [Localhost](#localhost).

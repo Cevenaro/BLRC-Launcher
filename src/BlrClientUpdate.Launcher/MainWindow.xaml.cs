@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -89,7 +91,8 @@ public partial class MainWindow : Window
         FilesDataGrid.ItemsSource = _fileRows;
 
         _settings = _settingsService.Load();
-        ModsPage.Initialize(_community, _closed.Token);
+        ModsPage.Initialize(
+            _community, () => _isStockExeVerified ? CreateModService(GetSelectedServer().Host) : null, _closed.Token);
         ModsPage.MemberChanged += (_, _) => ShowCommunityMember();
         ServersPage.Saved += OnServersSaved;
         UpdateAddressPage.Saved += OnUpdateAddressSaved;
@@ -937,6 +940,47 @@ public partial class MainWindow : Window
         _ = ProbeSelectedServerAsync();
     }
 
+    private ModService CreateModService(string serverHost) => new(_settings.Install, serverHost, _settings.EffectivePublisherKey);
+
+    private async Task MoveKnownMapsAsync(ModService mods)
+    {
+        if (ModsPage.IsBusy)
+        {
+            return;     // The Mods tab is changing the same folders.
+        }
+
+        try
+        {
+            await mods.RefreshAsync();
+            await Task.Run(() => mods.MoveKnownMapsAsync());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or JsonException or InvalidDataException)
+        {
+            // The maps stay where they are, and the Mods screen shows the reason.
+        }
+    }
+
+    private static LoginPipeServer CreateLoginPipe(HelperSessionClient helper, ModService mods)
+    {
+        var pipe = new LoginPipeServer();
+        pipe.TokenReceived += tokenMsg => helper.UpdateToken(tokenMsg.Token, tokenMsg.UserId, tokenMsg.Account);
+        pipe.LogoutReceived += helper.OnExplicitLogout;
+        pipe.CheckMods = ids =>
+        {
+            helper.ModsSupported = true;
+            return ids.Count == 0 ? [] : mods.FindProblemsAsync(ids).GetAwaiter().GetResult();
+        };
+        helper.OpenMods = mods.OpenAsync;
+        pipe.ListMenuMods = () =>
+        {
+            IReadOnlyList<ModDescriptor> menu = mods.ListForMenuAsync().GetAwaiter().GetResult();
+            helper.SetMenuModsAsync([.. menu.Select(MenuMod.Of)]).GetAwaiter().GetResult();
+            return ModService.MenuLines(menu);
+        };
+        pipe.Start();
+        return pipe;
+    }
+
     private async void OnPlayClick(object sender, RoutedEventArgs e)
     {
         if (!_isStockExeVerified || _isApplyingUpdate || _isLaunching || _isGameRunning)
@@ -977,7 +1021,9 @@ public partial class MainWindow : Window
             }
 
             bool autoLogin = await PrepareGameLoginAsync(server.Host);
-            (string? pipeName, bool reusedExistingHost) = await StartP2pSessionAsync(server.Host);
+            ModService mods = CreateModService(server.Host);
+            await MoveKnownMapsAsync(mods);
+            (string? pipeName, bool reusedExistingHost) = await StartP2pSessionAsync(server.Host, mods);
 
             int pid;
             try
@@ -1052,7 +1098,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<(string? PipeName, bool ReusedExistingHost)> StartP2pSessionAsync(string serverHost)
+    private async Task<(string? PipeName, bool ReusedExistingHost)> StartP2pSessionAsync(string serverHost, ModService mods)
     {
         bool hasProxy = GameLauncher.HasProxyDll(_settings.Install);
         Uri targetUri = HelperSessionClient.BuildHelperWebSocketUri(serverHost);
@@ -1067,18 +1113,8 @@ public partial class MainWindow : Window
             string? reusedPipeName = null;
             if (hasProxy)
             {
-                var pipe = new LoginPipeServer();
-                pipe.TokenReceived += tokenMsg =>
-                {
-                    existing.UpdateToken(tokenMsg.Token, tokenMsg.UserId, tokenMsg.Account);
-                };
-                pipe.LogoutReceived += () =>
-                {
-                    existing.OnExplicitLogout();
-                };
-                pipe.Start();
-                _loginPipe = pipe;
-                reusedPipeName = pipe.PipeName;
+                _loginPipe = CreateLoginPipe(existing, mods);
+                reusedPipeName = _loginPipe.PipeName;
             }
 
             ApplyP2pStatusToUi(existing.CurrentStatus);
@@ -1105,18 +1141,8 @@ public partial class MainWindow : Window
         string? pipeName = null;
         if (hasProxy)
         {
-            var pipe = new LoginPipeServer();
-            pipe.TokenReceived += tokenMsg =>
-            {
-                helper.UpdateToken(tokenMsg.Token, tokenMsg.UserId, tokenMsg.Account);
-            };
-            pipe.LogoutReceived += () =>
-            {
-                helper.OnExplicitLogout();
-            };
-            pipe.Start();
-            _loginPipe = pipe;
-            pipeName = pipe.PipeName;
+            _loginPipe = CreateLoginPipe(helper, mods);
+            pipeName = _loginPipe.PipeName;
         }
 
         helper.Start();
@@ -1426,7 +1452,7 @@ public partial class MainWindow : Window
 
         // Updates, another install folder and PLAY can change whether the game can skip its login screen.
         ShowCommunityMember();
-        ModsPage.IsEnabled = !_isLaunching;
+        ModsPage.IsEnabled = !_isLaunching && !_isApplyingUpdate;
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
         FindGameButton.IsEnabled = LocateButton.IsEnabled;
         FindGameButton.Visibility = _isStockExeVerified || _isVerifyingExe ? Visibility.Collapsed : Visibility.Visible;

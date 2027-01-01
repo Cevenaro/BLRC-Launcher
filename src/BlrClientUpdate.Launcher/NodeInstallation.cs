@@ -5,6 +5,11 @@ using System.Text.Json;
 
 namespace BlrClientUpdate.Launcher;
 
+/// <summary>A map that can be copied to the node.</summary>
+/// <param name="Name">Name for the player.</param>
+/// <param name="Target">Name of its folder on the node.</param>
+public sealed record NodeMap(string Name, string Source, string Target);
+
 public enum NodeServiceState
 {
     NotInstalled,
@@ -135,21 +140,30 @@ public sealed class NodeInstallation
         service.WaitForStatus(ServiceControllerStatus.Stopped, ChangeTimeout);
     }
 
-    /// <summary>The map packs in the game's DLC folder that the node does not have yet.</summary>
-    public IReadOnlyList<string> FindNewMaps(string liveRoot)
+    /// <summary>
+    /// The maps of the player's game that the node does not have: folders that were copied into the game's DLC, and the
+    /// downloads of the Mods tab, which also count when the node has another version of them.
+    /// </summary>
+    public IReadOnlyList<NodeMap> FindNewMaps(string liveRoot)
     {
-        string source = Path.Combine(liveRoot, "FoxGame", "DLC", "PCConsole");
+        string dlc = Path.Combine(liveRoot, "FoxGame", "DLC", "PCConsole");
+        string mods = Path.Combine(liveRoot, "Mods");
         try
         {
-            return liveRoot.Length == 0 || !Directory.Exists(source) || !Directory.Exists(MapFolder)
-                ? []
-                : Directory.EnumerateDirectories(source)
-                    .Select(static d => Path.GetFileName(d))
-                    .Where(name => !name.StartsWith('.') &&
-                                   Directory.EnumerateFiles(Path.Combine(source, name), MapInfoFiles).Any() &&
-                                   !Directory.Exists(Path.Combine(MapFolder, name)))
-                    .Order(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+            if (liveRoot.Length == 0 || !Directory.Exists(MapFolder))
+            {
+                return [];
+            }
+
+            IEnumerable<NodeMap> copied = Folders(dlc)
+                .Select(static d => new NodeMap(Path.GetFileName(d), d, Path.GetFileName(d)))
+                .Where(map => HasMapInfo(map.Source) && !Directory.Exists(Path.Combine(MapFolder, map.Target)));
+            IEnumerable<NodeMap> downloaded = Folders(mods)
+                .Select(d => (Name: Path.GetFileName(d), Source: Path.Combine(d, "files")))
+                .Where(static mod => Directory.Exists(mod.Source) && HasMapInfo(mod.Source))
+                .Select(mod => new NodeMap(mod.Name, mod.Source, FindOnNode(mod.Source) ?? mod.Name))
+                .Where(map => !IsSame(map.Source, Path.Combine(MapFolder, map.Target)));
+            return [.. copied.Concat(downloaded).OrderBy(static m => m.Name, StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -157,34 +171,80 @@ public sealed class NodeInstallation
         }
     }
 
-    public Task CopyMapsAsync(string liveRoot, IReadOnlyList<string> names, CancellationToken ct = default) => Task.Run(
+    private static IEnumerable<string> Folders(string root) => Directory.Exists(root)
+        ? Directory.EnumerateDirectories(root).Where(static d => !Path.GetFileName(d).StartsWith('.'))
+        : [];
+
+    private static bool HasMapInfo(string folder) => Directory.EnumerateFiles(folder, MapInfoFiles).Any();
+
+    private static IEnumerable<string> ServerFiles(string folder) => Directory
+        .EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+        .Where(static f => !NotForServers.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The folder of the node that already has a package of this mod, such as an older copy made by hand.</summary>
+    private string? FindOnNode(string source)
+    {
+        string[] packages = [.. Directory.EnumerateFiles(source, "*.upk").Select(static f => Path.GetFileName(f))];
+        return Folders(MapFolder)
+            .FirstOrDefault(d => packages.Any(p => File.Exists(Path.Combine(d, p)))) is { } folder ? Path.GetFileName(folder) : null;
+    }
+
+    /// <summary>A copy keeps the size and the time of each file.</summary>
+    private static bool IsSame(string source, string target)
+    {
+        string[] files = [.. ServerFiles(source)];
+        return Directory.Exists(target) &&
+               files.Length == ServerFiles(target).Count() &&
+               files.All(f => new FileInfo(Path.Combine(target, Path.GetRelativePath(source, f))) is { Exists: true } copy &&
+                              new FileInfo(f) is var original &&
+                              copy.Length == original.Length && copy.LastWriteTimeUtc == original.LastWriteTimeUtc);
+    }
+
+    public Task CopyMapsAsync(IReadOnlyList<NodeMap> maps, CancellationToken ct = default) => Task.Run(
         () =>
         {
-            foreach (string name in names)
+            foreach (NodeMap map in maps)
             {
-                string source = Path.Combine(liveRoot, "FoxGame", "DLC", "PCConsole", name);
-                string staging = Path.Combine(MapFolder, $".staging-{name}");
-                if (Directory.Exists(staging))
-                {
-                    Directory.Delete(staging, recursive: true);
-                }
-
-                foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                string staging = Path.Combine(MapFolder, $".staging-{map.Target}");
+                string old = Path.Combine(MapFolder, $".old-{map.Target}");
+                string target = Path.Combine(MapFolder, map.Target);
+                DeleteFolder(staging);
+                DeleteFolder(old);
+                foreach (string file in ServerFiles(map.Source))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (NotForServers.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    string target = Path.Combine(staging, Path.GetRelativePath(source, file));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(file, target);
+                    string copy = Path.Combine(staging, Path.GetRelativePath(map.Source, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(file, copy);
                 }
 
-                // The node never sees half a map pack.
-                Directory.Move(staging, Path.Combine(MapFolder, name));
+                // The node never sees half a map pack. A server that uses the old one keeps it: this move then fails.
+                bool replaces = Directory.Exists(target);
+                if (replaces)
+                {
+                    Directory.Move(target, old);
+                }
+
+                try
+                {
+                    Directory.Move(staging, target);
+                }
+                catch when (replaces)
+                {
+                    Directory.Move(old, target);
+                    throw;
+                }
+
+                DeleteFolder(old);
             }
         },
         ct);
+
+    private static void DeleteFolder(string folder)
+    {
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

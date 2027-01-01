@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Cli;
@@ -72,6 +73,7 @@ public static class CliApp
                 "scan" => await ExecuteScanAsync(parsed, stdout, ct).ConfigureAwait(false),
                 "build-envelope" => await ExecuteBuildEnvelopeAsync(parsed, stdout, env, ct).ConfigureAwait(false),
                 "push" => await ExecutePushAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
+                "mod-push" => await ExecuteModPushAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
                 "status" => await ExecuteStatusAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
                 "activate" => await ExecuteActivateAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
                 _ => throw new CliUsageException($"Unknown command '{parsed.Command}'. Run with '--help' for usage.")
@@ -392,6 +394,52 @@ public static class CliApp
         return 0;
     }
 
+    private static async Task<int> ExecuteModPushAsync(
+        ParsedCommandLine cmd,
+        TextWriter stdout,
+        HttpClient? injectedHttpClient,
+        Func<string, string?> env,
+        CancellationToken ct)
+    {
+        const string Usage = "Usage: mod-push --folder <baked map folder> --id <id> --name <name> --version <version> --author <player name> " +
+                             "[--description \"...\"] [--out <file>] [--key <path>]";
+        cmd.EnsureAllowedOptions("mod-push", ["--folder", "--id", "--name", "--version", "--author", "--description", "--out", "--key"]);
+
+        PublisherKeyFile key = Ed25519Signing.LoadKeyFile(
+            OperatorConfigStore.ResolveKeyFilePath(cmd.GetOption("--key"), cmd.GetOption("--home"), env));
+        string FromEnvironment(string name) => env(name) is { Length: > 0 } value
+            ? value
+            : throw new CliUsageException($"Set {name}. The help lists the three R2 variables.");
+
+        using OwnedHttpClientScope scope = CreateHttpClientScope(injectedHttpClient);
+        var r2 = new R2Client(scope.Client, FromEnvironment("BLR_CU_R2_URL"), FromEnvironment("BLR_CU_R2_KEY_ID"), FromEnvironment("BLR_CU_R2_SECRET"));
+
+        ModPackage package = await ModPackage.ReadAsync(
+                cmd.GetRequiredOption("--folder", Usage),
+                cmd.GetRequiredOption("--id", Usage),
+                cmd.GetRequiredOption("--name", Usage),
+                cmd.GetRequiredOption("--version", Usage),
+                cmd.GetRequiredOption("--author", Usage),
+                cmd.GetOption("--description") ?? string.Empty,
+                ct)
+            .ConfigureAwait(false);
+        SignedMod signed = SignedMod.Create(package.Mod, key);
+
+        foreach (ModPackageFile file in package.Files)
+        {
+            bool stored = await r2.UploadAsync(file, ct).ConfigureAwait(false);
+            await stdout.WriteLineAsync(
+                    $"{(stored ? "Uploaded" : "Already on R2")}: {file.File.Path} ({PublisherClient.FormatByteSize(file.File.Size)})")
+                .ConfigureAwait(false);
+        }
+
+        string output = Path.GetFullPath(cmd.GetOption("--out") ?? $"{package.Mod.Id}.signed.json");
+        WriteTextFileAtomically(output, JsonSerializer.Serialize(signed, ProtocolJson.IndentedOptions));
+        await stdout.WriteLineAsync($"Signed: {package.Mod.Name} {package.Mod.Version} by {package.Mod.Author} ({signed.Signature.KeyFingerprint})").ConfigureAwait(false);
+        await stdout.WriteLineAsync($"Next, on the main server: tools/admin.py mod-add {output} <login of the author>").ConfigureAwait(false);
+        return 0;
+    }
+
     private static async Task<int> ExecuteStatusAsync(
         ParsedCommandLine cmd,
         TextWriter stdout,
@@ -575,6 +623,7 @@ public static class CliApp
               blr-cu scan --live <patches-live-dir> [--blr-ini <path>] [--enforce-ini] [--no-auto-ini]
               blr-cu build-envelope --live <patches-live-dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
               blr-cu push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
+              blr-cu mod-push --folder <baked map folder> --id <id> --name <name> --version <version> --author <player name> [--description "..."] [--out <file>] [--key <path>]
               blr-cu status [--server <url-or-name>] [--token <token>]
               blr-cu activate <v140-build-vMAJOR.MINOR.PATCH> [--server <url-or-name>] [--token <token>]
 
@@ -583,6 +632,8 @@ public static class CliApp
               BLR_CU_KEY_PATH  Default Ed25519 publisher key file (default: <Home>/publisher-key.json)
               BLR_CU_TOKEN     Admin API bearer token override
               BLR_CU_SERVER    Admin API server URL or saved profile override
+              BLR_CU_R2_URL    mod-push: https://<account id>.r2.cloudflarestorage.com/<bucket>
+              BLR_CU_R2_KEY_ID, BLR_CU_R2_SECRET  mod-push: R2 API token with write access to the bucket
             """;
 
         return stdout.WriteLineAsync(usage);
