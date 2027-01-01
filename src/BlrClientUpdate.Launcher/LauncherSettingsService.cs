@@ -130,6 +130,7 @@ public sealed class LauncherSettingsService
     /// </summary>
     public static IReadOnlyCollection<string> DefaultMapPublicKeys { get; } =
     [
+        "nx4Q/thbOibK9dPay58pnIYF+/3CIKkMsCP8ADFiC9Q=", // 666a:9809:4de2:4f47:8667:3a88:5631:1e27, Manager, signs approved maps
         "ArfPkAgsocuZiUiEdh7nWTwyhbwhlkjuWBpEQAHFafQ=" // b941:a0e2:0e5e:1580:a871:eddc:947a:b24b, for signing by hand
     ];
 
