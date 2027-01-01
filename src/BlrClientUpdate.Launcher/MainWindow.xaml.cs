@@ -38,6 +38,8 @@ public partial class MainWindow : Window
     private readonly LauncherUpdateService _launcherUpdateService = new();
     private readonly ObservableCollection<FileRowViewModel> _fileRows = [];
 
+    private static readonly TimeSpan PlayersOnlineInterval = TimeSpan.FromMinutes(1);
+
     private LauncherSettings _settings;
     private ClientCheckResult? _lastCheckResult;
     private LauncherRelease? _launcherRelease;
@@ -872,17 +874,19 @@ public partial class MainWindow : Window
         _serverProbeCts?.Dispose();
         var cts = new CancellationTokenSource();
         _serverProbeCts = cts;
+        CancellationToken ct = cts.Token;
 
         ServerEntry target = GetSelectedServer();
         (_, int port) = GameLauncher.SplitHostPort(target.Host);
         SetServerReachabilityBadge("Checking", BadgeStyle.Neutral);
+        PlayersOnlineBox.Visibility = Visibility.Collapsed;
 
         try
         {
             bool online = await GameLauncher.CheckServerOnlineAsync(
                 target.Host,
                 TimeSpan.FromSeconds(2),
-                cts.Token);
+                ct);
 
             if (cts.IsCancellationRequested)
             {
@@ -892,10 +896,19 @@ public partial class MainWindow : Window
             SetServerReachabilityBadge(
                 online ? "Online" : $"Offline (port {port} does not answer)",
                 online ? BadgeStyle.Success : BadgeStyle.Error);
+
+            while (online)
+            {
+                int? players = await PlayersOnline.ReadAsync(target.Host, ct);
+                ct.ThrowIfCancellationRequested();
+                PlayersOnlineText.Text = players is { } count ? PlayersOnline.Describe(count) : string.Empty;
+                PlayersOnlineBox.Visibility = players is null ? Visibility.Collapsed : Visibility.Visible;
+                await Task.Delay(PlayersOnlineInterval, ct);
+            }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            // Superseded by newer server selection.
+            // Superseded by newer server selection, or the window is closing.
         }
     }
 
