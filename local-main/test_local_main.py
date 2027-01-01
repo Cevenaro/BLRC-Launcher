@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -95,7 +96,7 @@ class LocalMainTest(unittest.IsolatedAsyncioTestCase):
         return client
 
     async def test_menus(self) -> None:
-        user, auth = await self.login("anyone", "a password")
+        user, _ = await self.login("anyone", "a password")
         item = await self.role(ITEM, user)
         self.assertEqual(f"T:{user}:0".encode(), await item.ask(M.PlayerNameValidate, f"{user}:Agent"))
         self.assertEqual(b"T:Agent:F", await item.ask(M.CreateCharacter, f"{user}:Agent:F"))
@@ -110,12 +111,11 @@ class LocalMainTest(unittest.IsolatedAsyncioTestCase):
         await self.role(SOCIAL, user)
         self.assertEqual(b"T", await (await self.role(SUPER, user)).ask(M.QueryServers, "*"))
 
-        # The launcher is gone: the player stays, and the server ends after them.
+        # The launcher is gone or wants it to stop: it ends, also with a player on it.
         self.server.stdin.close()
-        await asyncio.sleep(2)
-        self.assertIsNone(self.server.poll())
-        auth.close()
+        started = time.monotonic()
         self.assertEqual(0, await asyncio.to_thread(self.server.wait, 20))
+        self.assertLess(time.monotonic() - started, 2.5, "the launcher ends it by force after 3 seconds")
         self.assertNotIn("a password", "".join(f.read_text("utf-8") for f in self.data.rglob("*.*")))
 
         self.start()

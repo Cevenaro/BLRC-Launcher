@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -8,8 +9,8 @@ namespace BlrClientUpdate.Launcher;
 
 /// <summary>
 /// The Main Server behind "Localhost": login, menus, loadouts and the servers of a Community Node on this PC, without an
-/// account. The launcher carries it inside itself (see <c>local-main</c>) and starts it when a player picks Localhost.
-/// Nothing outside this PC can reach it. It ends after the launcher, once nobody plays on it.
+/// account. The launcher carries it inside itself (see <c>local-main</c>) and starts it with PLAY or Start Services.
+/// Nothing outside this PC can reach it. It ends with the launcher.
 /// </summary>
 public sealed class LocalMain
 {
@@ -20,11 +21,12 @@ public sealed class LocalMain
     private const string PackagePrefix = "package-";
     private const string NodeAddress = "127.0.0.1:9010";    // every Main Server on this PC answers here
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(40);
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
 
     private readonly string _home;
     private readonly Func<Stream?> _openPackage;
     private readonly SemaphoreSlim _starting = new(1, 1);
-    private Process? _process;      // it reads the other end of our pipe, and sees when the launcher is gone
+    private Process? _process;      // it reads the other end of our pipe, and ends when that closes
 
     public LocalMain(string? home = null, Func<Stream?>? openPackage = null)
     {
@@ -41,27 +43,31 @@ public sealed class LocalMain
         return port == GameLauncher.DefaultAuthPort && HelperSessionClient.IsLoopbackHost(host);
     }
 
-    /// <summary>
-    /// Returns the address where the game finds the Main Server of this PC. Starts one, unless the player already runs a
-    /// Main Server here.
-    /// </summary>
+    /// <summary>Whether this launcher started the server that runs now.</summary>
+    public bool CanStop => _process is { HasExited: false };
+
+    /// <summary>The address where the game finds the Main Server of this PC, or null when none runs.</summary>
+    public async Task<string?> FindAsync(string serverTarget, CancellationToken ct = default) =>
+        !await AnswersAsync(ct) ? null : IsOurs() ? GameHost : serverTarget;
+
+    /// <summary>Like <see cref="FindAsync"/>, and starts a server when none runs.</summary>
     public async Task<string> StartAsync(string serverTarget, CancellationToken ct = default)
     {
         await _starting.WaitAsync(ct);
         try
         {
-            if (await AnswersAsync(ct))
+            if (await FindAsync(serverTarget, ct) is { } running)
             {
-                return IsOurs() ? GameHost : serverTarget;
+                return running;
             }
 
             string package = await Task.Run(Unpack, ct);
-            _process?.Dispose();
-            _process = Start(package);
+            Stop();
+            Process process = _process = Start(package);
             var waited = Stopwatch.StartNew();
             while (!await AnswersAsync(ct))
             {
-                if (_process.HasExited || waited.Elapsed > StartTimeout)
+                if (process.HasExited || waited.Elapsed > StartTimeout)
                 {
                     throw new InvalidOperationException(
                         $"The local server did not start. Its log is in {Path.Combine(DataFolder, "logs")}.");
@@ -75,6 +81,33 @@ public sealed class LocalMain
         finally
         {
             _starting.Release();
+        }
+    }
+
+    /// <summary>Ends the server that this launcher started. One that somebody else started keeps running.</summary>
+    public void Stop()
+    {
+        if (_process is not { } process)
+        {
+            return;
+        }
+
+        _process = null;
+        using (process)
+        {
+            try
+            {
+                process.StandardInput.Close();
+                if (!process.WaitForExit(StopTimeout))
+                {
+                    process.Kill();
+                    process.WaitForExit(StopTimeout);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or Win32Exception)
+            {
+                // It has already ended.
+            }
         }
     }
 

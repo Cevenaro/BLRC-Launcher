@@ -31,6 +31,10 @@ public sealed class CommunityService : IDisposable
     /// <summary>The only game server whose accounts can be linked on the site.</summary>
     public const string GameServerHost = "au-main.blr-au.com";
 
+    /// <summary>Whether the accounts of the community site are the ones of this Main Server.</summary>
+    public static bool IsGameServer(string serverTarget) =>
+        GameLauncher.SplitHostPort(serverTarget).Host.Equals(GameServerHost, StringComparison.OrdinalIgnoreCase);
+
     private const int MaxResponseBytes = 4 * 1024 * 1024;
 
     private static readonly TimeSpan SignOutTimeout = TimeSpan.FromSeconds(5);

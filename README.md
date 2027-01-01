@@ -146,7 +146,7 @@ With **Localhost** under **Play on**, a player tries maps and loadouts without a
 - **Only this PC:** the game uses `127.0.1.1`, ports 9000 to 9003, and a node uses `127.0.0.1:9010`. Nothing listens on the network.
 - **Servers in the browser:** the ones of a Community Node on this PC whose Main Server is `127.0.0.1`, also with maps that are not approved (needs a node newer than v1.11). A node that was set up for another Main Server is switched in its browser app, under Settings.
 - **Your own Main Server:** when one already runs on this PC, the launcher uses that one and starts nothing.
-- **End:** the server ends after the launcher, as soon as nobody plays on it.
+- **Start and stop:** PLAY starts the server by itself. **Start Services** and **Stop Services** under the server list do it by hand. Closing the launcher stops it too, and asks first while the game runs on it.
 
 ---
 

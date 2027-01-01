@@ -45,6 +45,7 @@ public partial class NodeView : UserControl
 
     private Func<string> _getLiveRoot = static () => string.Empty;
     private Func<ServerEntry> _getServer = static () => LauncherSettingsService.GetDefaultServers()[0];
+    private Func<Task> _startServer = static () => Task.CompletedTask;
     private CancellationToken _closed;
 
     private NodePackage? _package;
@@ -109,10 +110,12 @@ public partial class NodeView : UserControl
 
     /// <param name="getLiveRoot">The game folder, or empty when there is no verified one.</param>
     /// <param name="getServer">The server under "Play on". Its Main Server is the one the node connects to.</param>
-    public void Initialize(Func<string> getLiveRoot, Func<ServerEntry> getServer, CancellationToken closed)
+    /// <param name="startServer">Starts that Main Server when it is the one behind Localhost.</param>
+    public void Initialize(Func<string> getLiveRoot, Func<ServerEntry> getServer, Func<Task> startServer, CancellationToken closed)
     {
         _getLiveRoot = getLiveRoot;
         _getServer = getServer;
+        _startServer = startServer;
         _closed = closed;
         _closed.Register(() =>
         {
@@ -769,6 +772,7 @@ public partial class NodeView : UserControl
                 await client.LogInAsync(UsernameBox.Text.Trim(), PasswordInput.Password, ct);
             }
 
+            await _startServer();
             await client.SaveSettingsAsync(
                 new NodeSettings(NodeNameBox.Text.Trim(), (string)RegionBox.SelectedItem, PublicHostBox.Text.Trim(), (int)MaxServersBox.SelectedItem, SetupReach.IsNat), ct);
             NodeOnboarding onboarding = await client.GetOnboardingAsync(ct);
