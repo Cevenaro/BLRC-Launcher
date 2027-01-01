@@ -69,6 +69,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _serverProbeCts;
     private CancellationTokenSource? _gameWatchCts;
 
+    private readonly LocalMain _localMain = new();
     private LoginPipeServer? _loginPipe;
     private HelperSessionClient? _helperClient;
     private Process? _gameProcess;
@@ -881,13 +882,14 @@ public partial class MainWindow : Window
 
         ServerEntry target = GetSelectedServer();
         (_, int port) = GameLauncher.SplitHostPort(target.Host);
-        SetServerReachabilityBadge("Checking", BadgeStyle.Neutral);
+        SetServerReachabilityBadge(LocalMain.IsLocal(target.Host) ? "Starting" : "Checking", BadgeStyle.Neutral);
         PlayersOnlineBox.Visibility = Visibility.Collapsed;
 
         try
         {
+            string gameHost = await GetGameHostAsync(target, ct);
             bool online = await GameLauncher.CheckServerOnlineAsync(
-                target.Host,
+                gameHost,
                 TimeSpan.FromSeconds(2),
                 ct);
 
@@ -897,7 +899,8 @@ public partial class MainWindow : Window
             }
 
             SetServerReachabilityBadge(
-                online ? "Online" : $"Offline (port {port} does not answer)",
+                online && gameHost == LocalMain.GameHost ? "Online, any name and password works"
+                    : online ? "Online" : $"Offline (port {port} does not answer)",
                 online ? BadgeStyle.Success : BadgeStyle.Error);
 
             while (online)
@@ -913,7 +916,16 @@ public partial class MainWindow : Window
         {
             // Superseded by newer server selection, or the window is closing.
         }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            SetServerReachabilityBadge("Could not start", BadgeStyle.Error);
+            StatusTextBlock.Text = ex.Message;
+        }
     }
+
+    /// <summary>The address for the game. On Localhost this starts the local Main Server when none runs.</summary>
+    private async Task<string> GetGameHostAsync(ServerEntry server, CancellationToken ct = default) =>
+        LocalMain.IsLocal(server.Host) ? await _localMain.StartAsync(server.Host, ct) : server.Host;
 
     private void OnServersSaved(object? sender, EventArgs e)
     {
@@ -990,7 +1002,8 @@ public partial class MainWindow : Window
 
         try
         {
-            bool online = await GameLauncher.CheckServerOnlineAsync(server.Host, TimeSpan.FromSeconds(1.8));
+            string gameHost = await GetGameHostAsync(server);
+            bool online = await GameLauncher.CheckServerOnlineAsync(gameHost, TimeSpan.FromSeconds(1.8));
             if (!online)
             {
                 (_, int port) = GameLauncher.SplitHostPort(server.Host);
@@ -1017,13 +1030,14 @@ public partial class MainWindow : Window
             {
                 pid = GameLauncher.LaunchGame(
                     _settings.Install,
-                    server.Host,
+                    gameHost,
                     server.Name,
                     cleanedArgs,
                     pipeName,
                     _settings.ScopeFix302,
                     _settings.ScopeFixScale,
-                    autoLogin);
+                    autoLogin,
+                    LocalMain.IsLocal(server.Host));
 
                 string verifiedExePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
                 _loginPipe?.SetExpectedClient(pid, verifiedExePath);
@@ -1045,7 +1059,9 @@ public partial class MainWindow : Window
             PlayButton.Content = "RUNNING";
             StatusTextBlock.Text = reusedExistingHost
                 ? $"Blacklight: Retribution is running (PID {pid}). Reattached to your active hosted server."
-                : $"Blacklight: Retribution is running (PID {pid}). Keep launcher open for P2P hosting & joining.";
+                : gameHost == LocalMain.GameHost
+                    ? "Blacklight: Retribution is running on this PC only. Log in with any name and password."
+                    : $"Blacklight: Retribution is running (PID {pid}). Keep launcher open for P2P hosting & joining.";
             RefreshActionStates();
 
             _ = MonitorGameProcessAsync(pid);

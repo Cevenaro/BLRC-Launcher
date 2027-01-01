@@ -39,6 +39,16 @@ jobs:
             throw "Tag $tag is neither a live version (v1.1.0) nor a beta (v1.1.0-beta.1)."
           }
 
+      # Plays through Localhost with the server and the Python that go into the launcher.
+      - name: Build and test the local server
+        shell: pwsh
+        run: |
+          python local-main\package.py local-main\dist\local-main.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive local-main\dist\local-main.zip "$env:RUNNER_TEMP\local-main"
+          & "$env:RUNNER_TEMP\local-main\python\python.exe" local-main\test_local_main.py
+          exit $LASTEXITCODE
+
       - name: Run the tests
         run: dotnet test BlrClientUpdate.sln -c Release
 

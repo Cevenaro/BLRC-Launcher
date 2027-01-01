@@ -36,6 +36,11 @@
     <Resource Include="Assets\Play-Bold.ttf" />
   </ItemGroup>
 
+  <!-- The server behind "Localhost". build-launcher.ps1 makes it; a build without it can't play on Localhost alone. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\local-main\dist\local-main.zip" LogicalName="local-main.zip" Condition="Exists('..\..\local-main\dist\local-main.zip')" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="BlrClientUpdate.Tests" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="9.0.10" />
