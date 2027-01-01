@@ -537,6 +537,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="86" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0"
@@ -547,13 +548,20 @@
                            FontWeight="SemiBold"
                            VerticalAlignment="Center" />
 
-                <TextBlock Grid.Column="1"
-                           Text="Sign in natively inside Blacklight: Retribution. The P2P helper connects automatically via MAIN's post-auth session token."
+                <TextBlock x:Name="SignInText"
+                           Grid.Column="1"
                            Foreground="{StaticResource TextMutedBrush}"
                            FontFamily="Segoe UI"
                            FontSize="11.5"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
+
+                <Button x:Name="CommunityButton"
+                        Grid.Column="2"
+                        Style="{StaticResource DarkButton}"
+                        MinWidth="124"
+                        Margin="12,0,0,0"
+                        Click="OnCommunityClick" />
             </Grid>
         </Border>
 

@@ -30,8 +30,11 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush SlatePillBorder = CreateFrozenBrush(0x33, 0x41, 0x55);
     private static readonly SolidColorBrush SlatePillFg = CreateFrozenBrush(0x94, 0xA3, 0xB8);
 
+    private static readonly TimeSpan GameLoginTimeout = TimeSpan.FromSeconds(6);
+
     private readonly LauncherSettingsService _settingsService = new();
     private readonly ClientPatchService _patchService = new();
+    private readonly CommunityService _community = new();
     private readonly LauncherUpdateService _launcherUpdateService = new();
     private readonly ObservableCollection<FileRowViewModel> _fileRows = [];
 
@@ -122,6 +125,7 @@ public partial class MainWindow : Window
 
         TeardownP2pSessionSync();
         _patchService.Dispose();
+        _community.Dispose();
         _launcherUpdateService.Dispose();
         base.OnClosing(e);
     }
@@ -218,6 +222,7 @@ public partial class MainWindow : Window
         }
 
         PopulateServerCombo();
+        ShowCommunityMember();
         RefreshActionStates();
     }
 
@@ -231,7 +236,54 @@ public partial class MainWindow : Window
 
         _ = CheckForLauncherUpdateAsync();
         _ = ProbeSelectedServerAsync();
+        _ = RefreshCommunityMemberAsync();
         await VerifyConfiguredInstallAndCheckAsync();
+    }
+
+    private async Task RefreshCommunityMemberAsync()
+    {
+        try
+        {
+            await _community.RefreshMemberAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is CommunityException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The launcher works without the site. The player stays signed in as last seen.
+        }
+
+        ShowCommunityMember();
+    }
+
+    private void ShowCommunityMember()
+    {
+        CommunityMember? member = _community.Member;
+        SignInText.Text = member switch
+        {
+            null => "Log in with your browser to go straight into the game, or press PLAY and sign in inside the game.",
+            { Linked: false } => $"Logged in as {member.Name}. Link your game account to go straight into the game.",
+            _ => $"Logged in as {member.Name}. PLAY takes you straight into the game on the US / AU server."
+        };
+        CommunityButton.Content = member is null ? "Log in & Mods..." : "Account & Mods...";
+    }
+
+    private void OnCommunityClick(object sender, RoutedEventArgs e)
+    {
+        new CommunityWindow(_community) { Owner = this }.ShowDialog();
+        ShowCommunityMember();
+    }
+
+    /// <summary>Returns whether the game can log in by itself on this server.</summary>
+    private async Task<bool> PrepareGameLoginAsync(string serverHost)
+    {
+        (string host, _) = GameLauncher.SplitHostPort(serverHost);
+        if (!host.Equals(CommunityService.GameServerHost, StringComparison.OrdinalIgnoreCase) ||
+            !GameLauncher.HasProxyDll(_settings.Install))
+        {
+            return false;
+        }
+
+        using var timeout = new CancellationTokenSource(GameLoginTimeout);
+        return await _community.PrepareGameLoginAsync(timeout.Token);
     }
 
     private async Task VerifyConfiguredInstallAndCheckAsync()
@@ -903,6 +955,7 @@ public partial class MainWindow : Window
                 }
             }
 
+            bool autoLogin = await PrepareGameLoginAsync(server.Host);
             (string? pipeName, bool reusedExistingHost) = await StartP2pSessionAsync(server.Host);
 
             int pid;
@@ -915,7 +968,8 @@ public partial class MainWindow : Window
                     cleanedArgs,
                     pipeName,
                     _settings.ScopeFix302,
-                    _settings.ScopeFixScale);
+                    _settings.ScopeFixScale,
+                    autoLogin);
 
                 string verifiedExePath = StockExeVerifier.GetExpectedExePath(_settings.Install);
                 _loginPipe?.SetExpectedClient(pid, verifiedExePath);
@@ -1346,6 +1400,7 @@ public partial class MainWindow : Window
         bool busyWithWriteOrLaunch = _isApplyingUpdate || _isLaunching || _isGameRunning;
         bool busyWithInstallOrServer = busyWithWriteOrLaunch || hostingActive;
 
+        CommunityButton.IsEnabled = !_isLaunching;
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
         SettingsButton.IsEnabled = !busyWithInstallOrServer;
         ServersButton.IsEnabled = !busyWithInstallOrServer;

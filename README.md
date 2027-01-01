@@ -95,6 +95,18 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 ---
 
+## Community Login and Mods
+
+The launcher works without a login. The **Sign-In** row opens a window with the mods of the community site and the login:
+
+- **Log in with browser** opens the site and waits on `http://127.0.0.1:<free port>/callback` for a one-time code (PKCE). The launcher holds no password and no built-in secret. It keeps the login in `%LOCALAPPDATA%\BLRC\community.dat`, which only that Windows user can decrypt.
+- **Mods** lists what `GET /api/mods` returns. Each mod opens its page on the site. The launcher does not install mods.
+- **Straight into the game:** for a member with a linked game account, PLAY gives `dinput8.dll` a renewable login for `au-main.blr-au.com` (`%LOCALAPPDATA%\BLRC\logins.dat`, encrypted the same way) and starts the game with `-autologin`. The site gets only the hash of that login. When anything fails, the game starts with its own login screen. Logging out in the launcher also ends that login on the game server.
+
+The addresses are in `CommunityService.cs`.
+
+---
+
 ## Publishing a Launcher Release
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the tests, builds the launcher with `build-launcher.ps1`, and publishes a GitHub release with `BLRC-Launcher.exe` (or `BLRC-Launcher-BETA.exe`), `SHA256SUMS.txt`, the install steps and the checksum.
