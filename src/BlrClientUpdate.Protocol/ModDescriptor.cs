@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -41,7 +42,7 @@ public sealed record SignedMod(
     public static SignedMod Create(ModDescriptor mod, PublisherKeyFile key)
     {
         string text = JsonSerializer.Serialize(mod, ProtocolJson.CanonicalManifestOptions);
-        ModRules.Parse(text);
+        RequireApprovedId(ModRules.Parse(text));
         return new SignedMod(text, Ed25519Signing.SignUtf8(text, key));
     }
 
@@ -49,8 +50,11 @@ public sealed record SignedMod(
     public ModDescriptor Verify(IReadOnlyCollection<string> trustedPublicKeys)
     {
         Ed25519Signing.VerifyUtf8AgainstTrustedKeys(Text, Signature, trustedPublicKeys);
-        return ModRules.Parse(Text);
+        return RequireApprovedId(ModRules.Parse(Text));
     }
+
+    private static ModDescriptor RequireApprovedId(ModDescriptor mod)
+        => ModRules.IsCustom(mod.Id) ? throw new ManifestVerificationException($"The id of an approved mod cannot start with '{ModRules.CustomPrefix}'.") : mod;
 }
 
 /// <summary>What a map mod can contain. The main server has the same rules in <c>blr/mods.py</c>.</summary>
@@ -62,6 +66,8 @@ public static partial class ModRules
     public const string MapInfoFile = "FoxMapInfo.ini";
     public const long MaxFileBytes = 512L * 1024 * 1024;
     public const int MaxMaps = 10;
+    public const string CustomPrefix = "local-";
+    public const int MaxCustomFiles = 40;
 
     private static readonly HashSet<string> Modes = new(StringComparer.Ordinal)
     {
@@ -69,6 +75,16 @@ public static partial class ModRules
     };
 
     public static bool IsValidId(string? id) => id is not null && IdPattern().IsMatch(id);
+
+    /// <summary>A map that a player added. It has no signature, and only matches hosted by players can use it.</summary>
+    public static bool IsCustom(string id) => id.StartsWith(CustomPrefix, StringComparison.Ordinal);
+
+    /// <summary>The id of a custom map. It is the same for all players who have exactly these files.</summary>
+    public static string CustomId(IEnumerable<ModFile> files)
+        => CustomPrefix + Sha256Helper.ComputeHex(Encoding.UTF8.GetBytes(
+            string.Join('\n', files.Select(static f => $"{f.Path}|{f.Size}|{f.Sha256}").Order(StringComparer.Ordinal))))[..32];
+
+    public static bool IsMapFile(string name) => FilePattern().IsMatch(name);
 
     /// <summary>Reads a descriptor and checks every rule. Throws <see cref="ManifestVerificationException"/>.</summary>
     public static ModDescriptor Parse(string text)
@@ -127,6 +143,14 @@ public static partial class ModRules
 
         Require(paths.Contains(MapInfoFile) && paths.Any(static p => p.EndsWith(".upk", StringComparison.OrdinalIgnoreCase)),
             $"A map needs {MapInfoFile} and at least one package.");
+        if (IsCustom(mod.Id))
+        {
+            Require(mod.Id == CustomId(mod.Files), "The id is not the id of these files.");
+            Require(mod.Files.Count <= MaxCustomFiles, $"A custom map has at most {MaxCustomFiles} files.");
+            Require(mod.Maps.Select(static m => m.Name).Append(mod.Name).All(CustomNamePattern().IsMatch),
+                "The name of a custom map has letters, digits, spaces and .,:'()!&+#-");
+        }
+
         return mod;
     }
 
@@ -150,6 +174,9 @@ public static partial class ModRules
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{2,39}\z")]
     private static partial Regex MapPattern();
 
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]*\.(upk|tfc|ini)\z", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,57}\.(upk|tfc|ini)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FilePattern();
+
+    [GeneratedRegex(@"^[\p{L}\p{Nd}_ .,:'()!&+#-]+\z")]
+    private static partial Regex CustomNamePattern();
 }

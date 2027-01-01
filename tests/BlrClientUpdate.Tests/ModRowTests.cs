@@ -48,4 +48,15 @@ public sealed class ModRowTests
         Assert.All(rows, static r => Assert.True(r.CanRemove));
         Assert.Equal(Path.Combine("DLC", "MyMap"), rows[2].Folder);
     }
+
+    [Fact]
+    public void A_custom_map_shows_the_start_of_its_id_instead_of_a_version()
+    {
+        const string Id = ModRules.CustomPrefix + "0123456789abcdef0123456789abcdef";
+        ModRow row = Assert.Single(ModRow.Build([], [], [new InstalledMod(Id, Mod(Id, "My map"), ModState.Unverified, "Unverified")]));
+
+        Assert.Equal(("My map", "01234567", "", "Unverified"), (row.Name, row.Version, row.Author, row.State));
+        Assert.True(row.CanRemove);
+        Assert.False(row.CanDownload);
+    }
 }

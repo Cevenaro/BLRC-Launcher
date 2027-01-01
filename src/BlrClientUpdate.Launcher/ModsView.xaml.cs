@@ -5,6 +5,8 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using BlrClientUpdate.Protocol;
+using Microsoft.Win32;
 
 namespace BlrClientUpdate.Launcher;
 
@@ -135,6 +137,37 @@ public partial class ModsView : UserControl
         });
     }
 
+    private async void OnAddMapClick(object sender, RoutedEventArgs e)
+    {
+        if (_mods is not { } mods)
+        {
+            StatusText.Text = "Select your game in Settings to add a map.";
+            return;
+        }
+
+        Window owner = Window.GetWindow(this)!;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select a custom map",
+            Filter = $"Map (*.zip, {ModRules.MapInfoFile})|*.zip;{ModRules.MapInfoFile}"
+        };
+        if (dialog.ShowDialog(owner) != true)
+        {
+            return;
+        }
+
+        bool Trusts(ModDescriptor map) =>
+            Dispatcher.Invoke(() => new CustomMapWarningWindow(map.Name) { Owner = owner }.ShowDialog() == true);
+        await RunAsync("Checking the map...", async () =>
+        {
+            ModDescriptor? added = await Task.Run(() => mods.AddCustomMapAsync(dialog.FileName, Trusts, _closed));
+            await ShowModsAsync();
+            StatusText.Text = added is null
+                ? "The map was not added."
+                : $"{added.Name} was added. Create a private match in the game to play it.";
+        });
+    }
+
     private async void OnRemoveClick(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not ModRow row || _mods is not { } mods)
@@ -168,7 +201,7 @@ public partial class ModsView : UserControl
         }
 
         IsBusy = true;
-        ModsGrid.IsEnabled = false;
+        ModsGrid.IsEnabled = AddMapButton.IsEnabled = false;
         StatusText.Text = status;
         try
         {
@@ -186,14 +219,14 @@ public partial class ModsView : UserControl
         {
             StatusText.Text = $"The files cannot be changed. Close the game and try again. ({ex.Message})";
         }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or ManifestVerificationException)
         {
             StatusText.Text = ex.Message;
         }
         finally
         {
             IsBusy = false;
-            ModsGrid.IsEnabled = true;
+            ModsGrid.IsEnabled = AddMapButton.IsEnabled = true;
         }
     }
 

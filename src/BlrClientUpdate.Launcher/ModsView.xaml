@@ -42,12 +42,22 @@
                     Click="OnAccountClick" />
         </Grid>
 
-        <StackPanel Grid.Row="1" Margin="0,0,0,8">
-            <TextBlock Text="Mods" Style="{StaticResource SubHeading}" />
-            <TextBlock Text="The game loads only the mods of the server that you join. All other mods stay off."
-                       Style="{StaticResource HintText}"
-                       Margin="0,3,0,0" />
-        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+            <Button x:Name="AddMapButton"
+                    DockPanel.Dock="Right"
+                    Content="Add custom map"
+                    ToolTip="Install a map that is not on the approved list, from a .zip file or from its FoxMapInfo.ini"
+                    Style="{StaticResource DarkButton}"
+                    VerticalAlignment="Center"
+                    Margin="12,0,0,0"
+                    Click="OnAddMapClick" />
+            <StackPanel>
+                <TextBlock Text="Mods" Style="{StaticResource SubHeading}" />
+                <TextBlock Text="The game loads only the mods of the server that you join. All other mods stay off."
+                           Style="{StaticResource HintText}"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+        </DockPanel>
 
         <DataGrid x:Name="ModsGrid"
                   Grid.Row="2"

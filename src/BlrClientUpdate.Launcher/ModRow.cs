@@ -48,8 +48,10 @@ public sealed record ModRow(
                 Name = other.Mod?.Name ?? (other.Folder is null ? other.Id : Path.GetFileName(other.Folder)),
                 Id = other.Id,
                 Folder = other.Folder ?? string.Empty,
-                Version = other.Folder is null ? row.Version : string.Empty,
-                Author = other.Folder is null ? row.Author : string.Empty,
+                // Nobody signed a custom map, so its version and author say nothing. Players compare the start of its id.
+                Version = other.Folder is not null ? string.Empty
+                    : ModRules.IsCustom(other.Id) ? other.Id.Substring(ModRules.CustomPrefix.Length, 8) : row.Version,
+                Author = other.Folder is null && !ModRules.IsCustom(other.Id) ? row.Author : string.Empty,
                 State = other.Text,
                 Colour = other.State == ModState.Refused ? Bad : Warning,
                 CanRemove = true

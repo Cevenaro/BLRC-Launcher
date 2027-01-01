@@ -22,7 +22,8 @@ public enum PipeMessageKind
     Invalid = 0,
     HelperToken = 1,
     Logout = 2,
-    Mods = 3
+    Mods = 3,
+    MenuMods = 4
 }
 
 public readonly record struct PipeParseResult(
@@ -48,6 +49,7 @@ public sealed class LoginPipeServer : IAsyncDisposable
     private const int InBufferBytes = 4096;
     private const int OutBufferBytes = 4096;
     private const int MaxModReplyChars = 1200;
+    public const int MaxMenuReplyBytes = 32 * 1024;
     private const int MaxServerMods = 16;
     private const int WriteTimeoutMs = 1000;
 
@@ -97,6 +99,9 @@ public sealed class LoginPipeServer : IAsyncDisposable
     /// list before the login token to say that it can load mods.
     /// </summary>
     public Func<IReadOnlyList<string>, IReadOnlyList<string>>? CheckMods { get; set; }
+
+    /// <summary>The mods for the create menu of the game: N and F lines as in the server list, only with the map list file.</summary>
+    public Func<string>? ListMenuMods { get; set; }
 
     /// <summary>
     /// Generates a cryptographically random 128-bit pipe name (<c>blr-p2p-&lt;32hex&gt;</c>).
@@ -392,6 +397,10 @@ public sealed class LoginPipeServer : IAsyncDisposable
             {
                 WriteReplyAndFlush(pipeHandle, ovPtr, ioEvent, stopEvent, BuildModReply(parsed.ModIds));
             }
+            else if (parsed.Kind == PipeMessageKind.MenuMods)
+            {
+                WriteReplyAndFlush(pipeHandle, ovPtr, ioEvent, stopEvent, BuildMenuReply());
+            }
             else
             {
                 NotifyRejected(parsed.ErrorReason);
@@ -418,6 +427,19 @@ public sealed class LoginPipeServer : IAsyncDisposable
 
         string text = problems.Count == 0 ? "OK\n" : "NO\n" + string.Join('\n', problems);
         return Encoding.UTF8.GetBytes(text.Length <= MaxModReplyChars ? text : text[..MaxModReplyChars]);
+    }
+
+    private byte[] BuildMenuReply()
+    {
+        try
+        {
+            byte[] reply = Encoding.UTF8.GetBytes("OK\n" + ListMenuMods?.Invoke());
+            return reply.Length <= MaxMenuReplyBytes ? reply : OkReplyBytes;
+        }
+        catch (Exception)
+        {
+            return OkReplyBytes;
+        }
     }
 
     private bool VerifyConnectedClient(IntPtr pipeHandle, out string rejectReason)
@@ -712,6 +734,13 @@ public sealed class LoginPipeServer : IAsyncDisposable
                 }
 
                 return new PipeParseResult(PipeMessageKind.Logout, null, string.Empty);
+            }
+
+            if (string.Equals(msgType, "menu_mods", StringComparison.Ordinal))
+            {
+                return seenKeys.Count == 1
+                    ? new PipeParseResult(PipeMessageKind.MenuMods, null, string.Empty)
+                    : new PipeParseResult(PipeMessageKind.Invalid, null, "unexpected_menu_mods_fields");
             }
 
             if (string.Equals(msgType, "mods", StringComparison.Ordinal))

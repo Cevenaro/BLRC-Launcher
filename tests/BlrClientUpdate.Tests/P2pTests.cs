@@ -969,6 +969,7 @@ public sealed class P2pTests : IDisposable
         WebApplication app = builder.Build();
         app.UseWebSockets();
 
+        var seenMenuMods = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         var seenRelayPick = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         var seenReady = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         var seenRulesUpdated = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1016,6 +1017,7 @@ public sealed class P2pTests : IDisposable
                 map_index = 9,
                 game_index = 1,
                 maps = new[] { "HeloDeck", "Deadlock" },
+                mods = new[] { "crossroads" },
                 modes = new[] { "TDM" },
                 random_map = false,
                 random_mode = false,
@@ -1040,7 +1042,11 @@ public sealed class P2pTests : IDisposable
                 catch { break; }
 
                 string t = incoming.GetProperty("type").GetString() ?? "";
-                if (t == "relay_pick")
+                if (t == "menu_mods")
+                {
+                    seenMenuMods.TrySetResult(incoming);
+                }
+                else if (t == "relay_pick")
                 {
                     seenRelayPick.TrySetResult(incoming);
                     await SendJsonAsync(socket, new
@@ -1069,6 +1075,7 @@ public sealed class P2pTests : IDisposable
                             advertised = new Dictionary<string, string> { ["HM"] = "1.5" },
                             hidden = new Dictionary<string, string>(),
                             maps = new[] { "HeloDeck", "Metro" },
+                            mods = new[] { "crossroads", "harbor" },
                             modes = new[] { "TDM" },
                             random_map = true,
                             random_mode = false,
@@ -1107,8 +1114,12 @@ public sealed class P2pTests : IDisposable
                 },
                 stunProber: (host, _, _) => Task.FromResult<double?>(host == "10.0.0.2" ? 12.5 : 48.0));
 
+            await client.SetMenuModsAsync([new MenuMod("crossroads", "1.0.0")]);
             client.Start();
             client.UpdateToken(token, 42, "hostuser");
+
+            JsonElement menu = await seenMenuMods.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("""[{"id":"crossroads","version":"1.0.0"}]""", menu.GetProperty("mods").GetRawText());
 
             JsonElement pick = await seenRelayPick.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("10.0.0.2", pick.GetProperty("host").GetString());
@@ -1116,11 +1127,13 @@ public sealed class P2pTests : IDisposable
             JsonElement ready = await seenReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(100001, ready.GetProperty("match").GetInt32());
             Assert.Equal(7777, ready.GetProperty("port").GetInt32());
+            Assert.Contains("crossroads", fakeMatch!.Config.Mods);
 
             JsonElement updated = await seenRulesUpdated.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(99, updated.GetProperty("req").GetInt32());
             Assert.True(updated.GetProperty("ok").GetBoolean());
             Assert.Equal(7777, updated.GetProperty("port").GetInt32());
+            Assert.Equal(["crossroads", "harbor"], fakeMatch.Config.Mods);
 
             JsonElement joined = await seenPlayerJoin.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(42, joined.GetProperty("user_id").GetInt32());
@@ -1558,7 +1571,7 @@ public sealed class P2pTests : IDisposable
 
         public Task<RuleUpdateResult> ApplyRulesAsync(RuleUpdateRequest update, CancellationToken cancellationToken = default)
         {
-            Config = Config with { Url = update.Url, Maps = update.Maps, RandomMap = update.RandomMap };
+            Config = Config with { Url = update.Url, Maps = update.Maps, Mods = update.Mods, RandomMap = update.RandomMap };
             return Task.FromResult(new RuleUpdateResult(true, Port, string.Empty));
         }
 

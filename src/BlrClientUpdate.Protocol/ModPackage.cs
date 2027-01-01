@@ -23,10 +23,10 @@ public sealed record ModPackage(ModDescriptor Mod, IReadOnlyList<ModPackageFile>
     /// <summary>
     /// Reads a baked map folder and checks that it holds only a map. The settings and the script package of the bake are
     /// left out: the game registers a mod map from <c>FoxMapInfo.ini</c> alone. Without a name, the mod gets the name of
-    /// its first map. Throws <see cref="ManifestVerificationException"/>.
+    /// its first map. Without an id, it is a custom map. Throws <see cref="ManifestVerificationException"/>.
     /// </summary>
     public static async Task<ModPackage> ReadAsync(
-        string folder, string id, string? name, string version, string author, string description, CancellationToken ct)
+        string folder, string? id, string? name, string version, string author, string description, CancellationToken ct)
     {
         string mapInfoPath = Path.Combine(folder, ModRules.MapInfoFile);
         if (!File.Exists(mapInfoPath))
@@ -56,10 +56,30 @@ public sealed record ModPackage(ModDescriptor Mod, IReadOnlyList<ModPackageFile>
             files.Add(new ModPackageFile(new ModFile(file, new FileInfo(path).Length, sha256), path, null));
         }
 
-        var mod = new ModDescriptor(ModRules.Format, ModRules.MapKind, ModRules.Game, id, name ?? maps.FirstOrDefault()?.Name ?? string.Empty, version, author, description, maps,
+        var mod = new ModDescriptor(ModRules.Format, ModRules.MapKind, ModRules.Game, id ?? ModRules.CustomId(files.Select(static f => f.File)), name ?? maps.FirstOrDefault()?.Name ?? string.Empty, version, author, description, maps,
             [.. files.Select(static f => f.File)]);
         ModRules.Check(mod);
         return new ModPackage(mod, files);
+    }
+
+    /// <summary>Returns the first reason why the files of an installed custom map are more than a map, or null. Hashes no file.</summary>
+    public static string? FindProblem(string folder, ModDescriptor mod)
+    {
+        string mapInfo = Path.Combine(folder, ModRules.MapInfoFile);
+        try
+        {
+            if (!File.ReadAllBytes(mapInfo).AsSpan().SequenceEqual(ReadMapInfo(File.ReadAllLines(mapInfo)).Content))
+            {
+                return $"{ModRules.MapInfoFile} contains more than a map list.";
+            }
+        }
+        catch (ManifestVerificationException ex)
+        {
+            return ex.Message;
+        }
+
+        return mod.Files.Where(static f => f.Path.EndsWith(".upk", StringComparison.OrdinalIgnoreCase))
+            .Select(f => MapPackageCheck.FindProblem(Path.Combine(folder, f.Path))).FirstOrDefault(static p => p is not null);
     }
 
     private static (List<ModMap> Maps, byte[] Content) ReadMapInfo(IEnumerable<string> lines)
