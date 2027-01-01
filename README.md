@@ -9,7 +9,7 @@ Self-hostable .NET 9 suite for **Blacklight: Retribution v1.40**, consisting of:
 - **`BlrClientUpdate.Cli`** — operator publisher CLI for offline Ed25519 key generation, `Live` tree scanning, deduplicated blob uploads, manifest signing, and instant rollback.
 - **`BlrClientUpdate.Protocol`** — shared Ed25519/SHA-256 verification, allowlist rules, and stock `BLR.exe` pinning library.
 
-> **Pre-Configured & Modifiable Defaults:** The launcher ships pre-configured for the community update server (`https://client-updates-r2.blr-au.com`, in the beta launcher `https://client-updates-beta.blr-au.com`, publisher key fingerprint `9ded:5678:4082:b209:7b18:ed58:9733:bcef`) and Main Server `US / AU (au-main.blr-au.com)` alongside `Localhost (127.0.0.1)`. Every setting — Update URL, Publisher Public Key, and Game Servers — can be changed at any time via **Settings...**, **Servers...**, or `launcher.json` (or edited in `LauncherSettingsService.cs` before compiling your own build).
+> **Pre-Configured & Modifiable Defaults:** The launcher ships pre-configured for the community update server (`https://client-updates-r2.blr-au.com`, in the beta launcher `https://client-updates-beta.blr-au.com`, publisher key fingerprint `9ded:5678:4082:b209:7b18:ed58:9733:bcef`) and Main Server `US / AU (au-main.blr-au.com)` alongside `Localhost (127.0.0.1)`. Every setting — Update URL, Publisher Public Key, and Game Servers — can be changed at any time in the launcher under **Settings**, in `launcher.json` (or edited in `LauncherSettingsService.cs` before compiling your own build).
 
 ---
 
@@ -86,7 +86,7 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
    - `LauncherReleasesUrl` in `BlrClientUpdate.Launcher.csproj` — the GitHub releases the launcher updates itself from. Put your own repository here.
    - `DefaultPublisherPublicKey` & `DefaultPublisherKeyFingerprint` — from `dotnet run --project src/BlrClientUpdate.Cli -- pubkey`
    - `DefaultSelectedServerName` & `GetDefaultServers()` — your Main Server host(s)
-   *(Players can also configure all of these at runtime via **Settings...** and **Servers...**, saved beside the exe in `launcher.json`.)*
+   *(Players can also configure all of these at runtime under **Settings**, saved beside the exe in `launcher.json`.)*
 2. Build the uncompressed single-file executable:
    ```powershell
    .\build-launcher.ps1
@@ -97,13 +97,26 @@ Requires **.NET 9.0 SDK on Windows** (WPF target `net9.0-windows`).
 
 ## Community Login and Mods
 
-The launcher works without a login. The **Sign-In** row opens a window with the mods of the community site and the login:
+The launcher works without a login. The **Mods** tab has the mods of the community site and the login:
 
 - **Log in with browser** opens the site and waits on `http://127.0.0.1:<free port>/callback` for a one-time code (PKCE). The launcher holds no password and no built-in secret. It keeps the login in `%LOCALAPPDATA%\BLRC\community.dat`, which only that Windows user can decrypt.
 - **Mods** lists what `GET /api/mods` returns. Each mod opens its page on the site. The launcher does not install mods.
 - **Straight into the game:** for a member with a linked game account, PLAY gives `dinput8.dll` a renewable login for `au-main.blr-au.com` (`%LOCALAPPDATA%\BLRC\logins.dat`, encrypted the same way) and starts the game with `-autologin`. The site gets only the hash of that login. When anything fails, the game starts with its own login screen. Logging out in the launcher also ends that login on the game server.
 
 The addresses are in `CommunityService.cs`.
+
+---
+
+## Community Node
+
+The **Community Node** tab installs the [BLRC Community Node](https://github.com/Cevenaro/BLRC-Community-Node) as a Windows service, so that a player can host dedicated game servers. The launcher helps with the first setup, shows whether the node runs, and opens the node's own browser app. Everything else, such as maps, game servers and bans, is done there.
+
+- **Download:** the newest release of that repository that has `blrc-community-node-windows.zip`. The launcher compares it with the SHA-256 that GitHub lists. `NodeReleasesUrl` in `BlrClientUpdate.Launcher.csproj` is the address.
+- **Install:** the launcher starts itself once more with administrator rights (`--node-setup`). That part unpacks the node to `C:\Program Files\BLRC\Community Node`, and the node then copies the server files of the game and registers the service `BLRCCommunityNode` with its own low-privilege account. The launcher itself keeps running without administrator rights, and may start and stop the service.
+- **First setup:** the owner login of the node, its name, region, public host and number of game servers, and onboarding with the Main Server under **Play on**. The public host is filled in by asking `stun.cloudflare.com`.
+- **Ports:** the host forwards UDP 7777 to 7790 and UDP 8999 in the router. The browser app is only reachable on the PC itself.
+- **Custom maps:** the node finds map packs by itself. The tab offers to copy the ones that are in the player's game but not in the node.
+- **Uninstall** removes the service, the program and the server files, and keeps the login and settings if the player wants.
 
 ---
 
@@ -155,7 +168,7 @@ At every start, and with **Check**, the launcher looks for a newer version of it
 
 Pushing a `v*` tag is all it takes to offer a version. Launchers only install a newer version, so replace a bad release by publishing a higher version.
 
-Whoever can publish a release here can replace the launcher of every player. In the repository settings, add a tag ruleset for `v*` that restricts creations, updates and deletions to the people who may release, and turn on immutable releases, so that nobody can swap a published file.
+Whoever can publish a release here can replace the launcher of every player. Turn on immutable releases in the repository settings, so that nobody can swap a published file. The same goes for the repository of the Community Node, which the launcher installs from.
 
 ---
 

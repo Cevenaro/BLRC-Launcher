@@ -1,19 +1,7 @@
-<Window x:Class="BlrClientUpdate.Launcher.ServersWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Game Servers"
-        Icon="Assets/app.ico"
-        Width="520"
-        Height="390"
-        MinWidth="460"
-        MinHeight="340"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
-        Background="{StaticResource BgWindowBrush}"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display">
-    <Grid Margin="20,18,20,18">
+<UserControl x:Class="BlrClientUpdate.Launcher.ServersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="32,26,32,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -21,16 +9,8 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="Game Servers"
-                       Foreground="#F97316"
-                       FontFamily="Segoe UI"
-                       FontSize="16"
-                       FontWeight="Bold" />
-            <TextBlock Text="Enter one game server per line using:   name = host   (or   name = host:port)"
-                       Foreground="{StaticResource TextMutedBrush}"
-                       FontFamily="Segoe UI"
-                       FontSize="12"
-                       Margin="0,3,0,0" />
+            <TextBlock Text="Servers" Style="{StaticResource Heading}" />
+            <TextBlock Text="The list behind Play on. One server per line: name = host, or name = host:port." Style="{StaticResource BodyText}" Margin="0,4,0,4" />
         </StackPanel>
 
         <TextBox x:Name="ServersTextBox"
@@ -57,12 +37,7 @@
                     Style="{StaticResource DarkButton}"
                     Click="OnRestoreDefaultsClick" />
 
-            <Button Grid.Column="2"
-                    Content="Cancel"
-                    Style="{StaticResource DarkButton}"
-                    MinWidth="84"
-                    Margin="0,0,10,0"
-                    IsCancel="True" />
+            <TextBlock x:Name="SavedText" Grid.Column="1" Style="{StaticResource HintText}" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" />
 
             <Button Grid.Column="3"
                     Content="Save"
@@ -71,4 +46,4 @@
                     Click="OnSaveClick" />
         </Grid>
     </Grid>
-</Window>
+</UserControl>

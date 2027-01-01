@@ -1,47 +1,56 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 
 namespace BlrClientUpdate.Launcher;
 
 /// <summary>The login on the community site, and the mods that are listed there.</summary>
-public partial class CommunityWindow : Window
+public partial class ModsView : UserControl
 {
     private static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(10);
 
-    private readonly CommunityService _community;
-    private readonly CancellationTokenSource _closed = new();
+    private CommunityService _community = null!;
+    private CancellationToken _closed;
     private CancellationTokenSource? _signIn;
 
-    public CommunityWindow(CommunityService community)
+    public ModsView()
     {
         InitializeComponent();
-        _community = community;
-        ShowAccount();
-        Loaded += OnLoaded;
+        IsVisibleChanged += OnIsVisibleChanged;
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    /// <summary>The player logged in or out, or linked a game account.</summary>
+    public event EventHandler? MemberChanged;
+
+    public void Initialize(CommunityService community, CancellationToken closed)
     {
-        _signIn?.Cancel();
-        _closed.Cancel();
-        base.OnClosing(e);
+        _community = community;
+        _closed = closed;
+        _closed.Register(() => _signIn?.Cancel());
+        ShowAccount();
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e) =>
-        await Task.WhenAll(LoadModsAsync(), RefreshAccountAsync());
+    private async void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible && _community is not null)
+        {
+            await Task.WhenAll(LoadModsAsync(), RefreshAccountAsync());
+        }
+    }
 
     private async Task LoadModsAsync()
     {
-        ModsText.Text = "Loading mods...";
+        ModsText.Text = ModsGrid.HasItems ? string.Empty : "Loading mods...";
         try
         {
-            IReadOnlyList<CommunityMod> mods = await _community.GetModsAsync(_closed.Token);
+            IReadOnlyList<CommunityMod> mods = await _community.GetModsAsync(_closed);
             ModsGrid.ItemsSource = mods;
             ModsText.Text = mods.Count == 0 ? "There are no mods on the site yet." : string.Empty;
         }
         catch (CommunityException ex)
         {
+            ModsGrid.ItemsSource = null;
             ModsText.Text = ex.Message;
         }
         catch (OperationCanceledException)
@@ -55,7 +64,7 @@ public partial class CommunityWindow : Window
     {
         try
         {
-            await _community.RefreshMemberAsync(_closed.Token);
+            await _community.RefreshMemberAsync(_closed);
             ShowAccount();
         }
         catch (CommunityException ex)
@@ -68,7 +77,7 @@ public partial class CommunityWindow : Window
         }
     }
 
-    private void ShowAccount(string? problem = null)
+    public void ShowAccount(string? problem = null)
     {
         CommunityMember? member = _community.Member;
         bool signingIn = _signIn is not null;
@@ -83,6 +92,7 @@ public partial class CommunityWindow : Window
             });
         LinkButton.Visibility = member is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
         AccountButton.Content = signingIn ? "Cancel" : member is null ? "Log in with browser" : "Log out";
+        MemberChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private async void OnAccountClick(object sender, RoutedEventArgs e)
@@ -110,11 +120,11 @@ public partial class CommunityWindow : Window
         try
         {
             await _community.SignInAsync(OpenInBrowser, signIn.Token);
-            Activate();
+            Window.GetWindow(this)?.Activate();
         }
         catch (OperationCanceledException)
         {
-            // The player cancelled, closed the window or left the login page open.
+            // The player cancelled, closed the launcher or left the login page open.
         }
         catch (Exception ex) when (ex is CommunityException or Win32Exception)
         {

@@ -19,16 +19,16 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush EmeraldPillFg = CreateFrozenBrush(0x34, 0xD3, 0x99);
 
     private static readonly SolidColorBrush OrangePillBg = CreateFrozenBrush(0x43, 0x14, 0x07);
-    private static readonly SolidColorBrush OrangePillBorder = CreateFrozenBrush(0xEA, 0x58, 0x0C);
-    private static readonly SolidColorBrush OrangePillFg = CreateFrozenBrush(0xFB, 0x92, 0x3C);
+    private static readonly SolidColorBrush OrangePillBorder = CreateFrozenBrush(0xCF, 0x52, 0x16);
+    private static readonly SolidColorBrush OrangePillFg = CreateFrozenBrush(0xFF, 0x8A, 0x4F);
 
     private static readonly SolidColorBrush RosePillBg = CreateFrozenBrush(0x45, 0x0A, 0x0A);
     private static readonly SolidColorBrush RosePillBorder = CreateFrozenBrush(0x99, 0x1B, 0x1B);
     private static readonly SolidColorBrush RosePillFg = CreateFrozenBrush(0xF8, 0x71, 0x71);
 
-    private static readonly SolidColorBrush SlatePillBg = CreateFrozenBrush(0x1E, 0x29, 0x3B);
-    private static readonly SolidColorBrush SlatePillBorder = CreateFrozenBrush(0x33, 0x41, 0x55);
-    private static readonly SolidColorBrush SlatePillFg = CreateFrozenBrush(0x94, 0xA3, 0xB8);
+    private static readonly SolidColorBrush SlatePillBg = CreateFrozenBrush(0x1B, 0x2A, 0x33);
+    private static readonly SolidColorBrush SlatePillBorder = CreateFrozenBrush(0x35, 0x50, 0x5E);
+    private static readonly SolidColorBrush SlatePillFg = CreateFrozenBrush(0xA3, 0xB2, 0xB9);
 
     private static readonly TimeSpan GameLoginTimeout = TimeSpan.FromSeconds(6);
 
@@ -59,6 +59,7 @@ public partial class MainWindow : Window
 
     private bool HasActiveHostedServer => _helperClient is { HasActiveHostedMatch: true };
 
+    private readonly CancellationTokenSource _closed = new();
     private CancellationTokenSource? _checkCts;
     private CancellationTokenSource? _updateCts;
     private CancellationTokenSource? _serverProbeCts;
@@ -76,15 +77,27 @@ public partial class MainWindow : Window
         if (BlrConstants.Version.IsBeta)
         {
             BetaBar.Visibility = Visibility.Visible;
-            Height = Math.Min(Height + 90, SystemParameters.WorkArea.Height);
+            Height += 44;
         }
+
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
 
         FilesDataGrid.ItemsSource = _fileRows;
 
         _settings = _settingsService.Load();
+        ModsPage.Initialize(_community, _closed.Token);
+        ModsPage.MemberChanged += (_, _) => ShowCommunityMember();
+        ServersPage.Saved += OnServersSaved;
+        UpdateAddressPage.Saved += OnUpdateAddressSaved;
+        NodePage.StateChanged += (_, _) => ShowNodeState();
+        NodePage.Initialize(() => _isStockExeVerified ? _settings.Install : string.Empty, GetSelectedServer, _closed.Token);
+        SetP2pBadge("standby", BadgeStyle.Neutral);
         ApplyInitialSettingsToUi();
+        ShowNodeState();
 
         Loaded += OnWindowLoaded;
+        SourceInitialized += (_, _) => WindowTheme.UseDarkTitleBar(this);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -118,11 +131,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!_forceClosing && !NodePage.ConfirmClose())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         _checkCts?.Cancel();
         _updateCts?.Cancel();
         _serverProbeCts?.Cancel();
         _gameWatchCts?.Cancel();
-
+        _closed.Cancel();
         TeardownP2pSessionSync();
         _patchService.Dispose();
         _community.Dispose();
@@ -222,6 +241,8 @@ public partial class MainWindow : Window
         }
 
         PopulateServerCombo();
+        ServersPage.Show(_settings.Servers);
+        UpdateAddressPage.Show(_settings.UpdateUrl, _settings.PublisherKey);
         RefreshActionStates();
     }
 
@@ -250,7 +271,7 @@ public partial class MainWindow : Window
             // The launcher works without the site. The player stays signed in as last seen.
         }
 
-        ShowCommunityMember();
+        ModsPage.ShowAccount();
     }
 
     private void ShowCommunityMember()
@@ -264,13 +285,16 @@ public partial class MainWindow : Window
                 $"Logged in as {member.Name}. Your game files can't skip the login screen yet. PLAY fills in your login, then click LOGIN.",
             _ => $"Logged in as {member.Name}. PLAY takes you straight into the game on the US / AU server."
         };
-        CommunityButton.Content = member is null ? "Log in & Mods..." : "Account & Mods...";
+        AccountNameText.Text = member?.Name ?? "Log in";
+        AccountStateText.Text = member is null ? "Not logged in" : "Logged in";
     }
 
-    private void OnCommunityClick(object sender, RoutedEventArgs e)
+    private void OnAccountClick(object sender, RoutedEventArgs e) => ModsTab.IsChecked = true;
+
+    private void ShowNodeState()
     {
-        new CommunityWindow(_community) { Owner = this }.ShowDialog();
-        ShowCommunityMember();
+        NodeDot.Fill = NodePage.StateBrush;
+        NodeStateText.Text = NodePage.StateText;
     }
 
     /// <summary>Returns whether the game can log in by itself on this server.</summary>
@@ -293,9 +317,9 @@ public partial class MainWindow : Window
         if (configuredInstall.Length == 0)
         {
             _isStockExeVerified = false;
-            SetFileRows([], "Locate stock v1.40 BLR.exe (Live\\Binaries\\Win32\\BLR.exe) to enable updates and play.");
-            SetPatchBadge("locate BLR.exe", BadgeStyle.Neutral, string.Empty);
-            StatusTextBlock.Text = "Click 'Locate BLR.exe' and select your stock v1.40 Binaries\\Win32\\BLR.exe.";
+            SetFileRows([], "Find stock v1.40 BLR.exe (Live\\Binaries\\Win32\\BLR.exe) to enable updates and play.");
+            SetPatchBadge("game not found", BadgeStyle.Neutral, string.Empty);
+            StatusTextBlock.Text = "Click Find BLR.exe and select your stock v1.40 Binaries\\Win32\\BLR.exe.";
             UpdateProgressBar.Value = 0;
             RefreshActionStates();
             return;
@@ -402,25 +426,10 @@ public partial class MainWindow : Window
         await RunUpdateCheckAsync();
     }
 
-    private async void OnSettingsClick(object sender, RoutedEventArgs e)
+    private async void OnUpdateAddressSaved(object? sender, EventArgs e)
     {
-        if (_isApplyingUpdate || _isLaunching)
-        {
-            return;
-        }
-
-        var settingsDialog = new SettingsWindow(_settings.UpdateUrl, _settings.PublisherKey)
-        {
-            Owner = this
-        };
-
-        if (settingsDialog.ShowDialog() != true)
-        {
-            return;
-        }
-
-        _settings.UpdateUrl = settingsDialog.UpdatedUpdateUrl;
-        _settings.PublisherKey = settingsDialog.UpdatedPublisherKey;
+        _settings.UpdateUrl = UpdateAddressPage.UpdatedUpdateUrl;
+        _settings.PublisherKey = UpdateAddressPage.UpdatedPublisherKey;
         SaveCurrentUiFieldsToSettings();
 
         if (_isStockExeVerified)
@@ -429,7 +438,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            StatusTextBlock.Text = "Update settings saved. Locate stock BLR.exe to check for updates.";
+            StatusTextBlock.Text = "Update settings saved. Find stock BLR.exe to check for updates.";
         }
     }
 
@@ -597,7 +606,7 @@ public partial class MainWindow : Window
                     string.Empty);
                 SetFileRows(
                     [],
-                    "No Update Server URL configured. Open Settings... to connect to a Client Update Server, or click PLAY to start offline.");
+                    "No Update Server URL configured. Set one under Update address, or click PLAY to start offline.");
                 StatusTextBlock.Text = result.Message;
                 break;
 
@@ -700,7 +709,7 @@ public partial class MainWindow : Window
                 $"Put the live files ({live.Version}) back?\n\n" +
                 $"Download: {live.FilesToDownloadCount} file(s), {FileSizeFormatter.FormatBytes(live.TotalBytesToDownload)}\n" +
                 $"Beta files to remove: {live.LeftoverBetaFiles.Count}\n\n" +
-                "To test the beta again later, click Check and then Update.",
+                "To test the beta again later, click Check again and then Update.",
                 BlrConstants.LauncherDisplayTitle,
                 MessageBoxButton.OKCancel,
                 MessageBoxImage.Question);
@@ -866,7 +875,7 @@ public partial class MainWindow : Window
 
         ServerEntry target = GetSelectedServer();
         (_, int port) = GameLauncher.SplitHostPort(target.Host);
-        SetServerReachabilityBadge($"checking :{port}", BadgeStyle.Neutral);
+        SetServerReachabilityBadge("Checking", BadgeStyle.Neutral);
 
         try
         {
@@ -881,7 +890,7 @@ public partial class MainWindow : Window
             }
 
             SetServerReachabilityBadge(
-                online ? $"online :{port}" : $"offline :{port}",
+                online ? "Online" : $"Offline (port {port} does not answer)",
                 online ? BadgeStyle.Success : BadgeStyle.Error);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -890,25 +899,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnServersClick(object sender, RoutedEventArgs e)
+    private void OnServersSaved(object? sender, EventArgs e)
     {
-        if (_isApplyingUpdate || _isLaunching)
-        {
-            return;
-        }
-
-        var editor = new ServersWindow(_settings.Servers)
-        {
-            Owner = this
-        };
-
-        if (editor.ShowDialog() != true)
-        {
-            return;
-        }
-
         string previouslySelected = GetSelectedServer().Name;
-        _settings.Servers = editor.ParsedServers.ToList();
+        _settings.Servers = ServersPage.ParsedServers.ToList();
         _settings.Selected = _settings.Servers.Any(s => string.Equals(s.Name, previouslySelected, StringComparison.Ordinal))
             ? previouslySelected
             : _settings.Servers[0].Name;
@@ -989,7 +983,7 @@ public partial class MainWindow : Window
             }
 
             _isGameRunning = true;
-            PlayButton.Content = "GAME RUNNING (P2P HELPER ACTIVE)";
+            PlayButton.Content = "RUNNING";
             StatusTextBlock.Text = reusedExistingHost
                 ? $"Blacklight: Retribution is running (PID {pid}). Reattached to your active hosted server."
                 : $"Blacklight: Retribution is running (PID {pid}). Keep launcher open for P2P hosting & joining.";
@@ -1403,10 +1397,12 @@ public partial class MainWindow : Window
 
         // Updates, another install folder and PLAY can change whether the game can skip its login screen.
         ShowCommunityMember();
-        CommunityButton.IsEnabled = !_isLaunching;
+        ModsPage.IsEnabled = !_isLaunching;
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
-        SettingsButton.IsEnabled = !busyWithInstallOrServer;
-        ServersButton.IsEnabled = !busyWithInstallOrServer;
+        FindGameButton.IsEnabled = LocateButton.IsEnabled;
+        FindGameButton.Visibility = _isStockExeVerified || _isVerifyingExe ? Visibility.Collapsed : Visibility.Visible;
+        UpdateAddressPage.IsEnabled = !busyWithInstallOrServer;
+        ServersPage.IsEnabled = !busyWithInstallOrServer;
         ServerComboBox.IsEnabled = !busyWithInstallOrServer;
 
         CheckButton.IsEnabled =
@@ -1421,6 +1417,17 @@ public partial class MainWindow : Window
             !_isCheckingUpdates &&
             !busyWithInstallOrServer &&
             (_lastCheckResult?.NeedsUpdate == true);
+
+        bool patchWaits = _lastCheckResult?.NeedsUpdate == true;
+        UpdateButton.Visibility = patchWaits ? Visibility.Visible : Visibility.Collapsed;
+        PlayHeading.Text =
+            _isGameRunning ? "Game is running" :
+            _isApplyingUpdate ? "Updating" :
+            _isVerifyingExe ? "Checking your game" :
+            !_isStockExeVerified ? "Find your game" :
+            patchWaits ? "Update available" :
+            "Ready to play";
+        NodePage.RefreshRequirements();
 
         BackToLiveButton.IsEnabled = CheckButton.IsEnabled;
         LauncherUpdateButton.IsEnabled = !_isVerifyingExe && !busyWithInstallOrServer;
@@ -1441,15 +1448,19 @@ public partial class MainWindow : Window
         PatchBadgeText.Foreground = fg;
         PatchBadgeText.Text = badgeText;
         PatchVersionSubText.Text = subText;
+
+        (GameFilesDot.Fill, GameFilesText.Text) = style switch
+        {
+            BadgeStyle.Success => (fg, "Game files are up to date"),
+            BadgeStyle.Warning => (fg, _isApplyingUpdate ? "Updating the game files" : "A patch is available"),
+            BadgeStyle.Error => (fg, "Game files need attention"),
+            _ => (fg, "Game files are not checked")
+        };
     }
 
     private void SetServerReachabilityBadge(string text, BadgeStyle style)
     {
-        (Brush bg, Brush border, Brush fg) = GetBadgeBrushes(style);
-        ServerReachabilityBorder.Background = bg;
-        ServerReachabilityBorder.BorderBrush = border;
-        ServerReachabilityDot.Fill = fg;
-        ServerReachabilityText.Foreground = fg;
+        ServerReachabilityDot.Fill = GetBadgeBrushes(style).Fg;
         ServerReachabilityText.Text = text;
     }
 

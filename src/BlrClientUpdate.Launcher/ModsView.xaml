@@ -1,19 +1,7 @@
-<Window x:Class="BlrClientUpdate.Launcher.CommunityWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Community"
-        Icon="Assets/app.ico"
-        Width="760"
-        Height="520"
-        MinWidth="620"
-        MinHeight="380"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
-        Background="{StaticResource BgWindowBrush}"
-        UseLayoutRounding="True"
-        SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display">
-    <Grid Margin="20,18,20,18">
+<UserControl x:Class="BlrClientUpdate.Launcher.ModsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="24,22,24,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -29,17 +17,9 @@
 
             <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                 <TextBlock x:Name="AccountText"
-                           Foreground="#F97316"
-                           FontFamily="Segoe UI"
-                           FontSize="16"
-                           FontWeight="Bold"
+                           Style="{StaticResource Heading}"
                            TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="AccountHintText"
-                           Foreground="{StaticResource TextMutedBrush}"
-                           FontFamily="Segoe UI"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,3,0,0" />
+                <TextBlock x:Name="AccountHintText" Style="{StaticResource BodyText}" Margin="0,3,0,0" />
             </StackPanel>
 
             <Button x:Name="LinkButton"
@@ -58,13 +38,7 @@
                     Click="OnAccountClick" />
         </Grid>
 
-        <TextBlock Grid.Row="1"
-                   Text="Mods"
-                   Foreground="{StaticResource TextLabelBrush}"
-                   FontFamily="Segoe UI"
-                   FontSize="12.5"
-                   FontWeight="SemiBold"
-                   Margin="0,0,0,6" />
+        <TextBlock Grid.Row="1" Text="Approved mods" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
 
         <DataGrid x:Name="ModsGrid"
                   Grid.Row="2"
@@ -109,4 +83,4 @@
                    VerticalAlignment="Center"
                    Margin="30" />
     </Grid>
-</Window>
+</UserControl>
