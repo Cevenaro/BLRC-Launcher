@@ -12,6 +12,8 @@ public sealed record TurnRelayCredentials(string Host, int Port, string Username
 /// </summary>
 public sealed class IceUdpPipe : IDisposable
 {
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(45);
+
     private readonly int _matchId;
     private readonly int _peerId;
     private readonly Func<TurnRelayCredentials?> _getTurn;
@@ -106,6 +108,11 @@ public sealed class IceUdpPipe : IDisposable
             _agent = created;
         }
 
+        if (!_isHostMode)
+        {
+            _ = StartOverUnlessConnectedAsync(created);
+        }
+
         created.Gather();
         string localSdp = created.GetLocalDescription();
         await _sendIceSignal("ice", _matchId, _peerId, localSdp).ConfigureAwait(false);
@@ -182,6 +189,12 @@ public sealed class IceUdpPipe : IDisposable
 
     private void HandleJuiceStateChanged(JuiceState state)
     {
+        if (state == JuiceState.Failed && !_isHostMode && _agent is { } failed)
+        {
+            _ = Task.Run(() => StartOver(failed));
+            return;
+        }
+
         if (state is not (JuiceState.Connected or JuiceState.Completed))
         {
             return;
@@ -244,6 +257,34 @@ public sealed class IceUdpPipe : IDisposable
                 }
             });
         }
+    }
+
+    /// <summary>An offer that nobody answers never fails by itself.</summary>
+    private async Task StartOverUnlessConnectedAsync(JuiceAgent agent)
+    {
+        await Task.Delay(ConnectTimeout).ConfigureAwait(false);
+        if (!agent.IsUp)
+        {
+            StartOver(agent);
+        }
+    }
+
+    /// <summary>The next packet of the game client connects again. libjuice does not recover by itself.</summary>
+    private void StartOver(JuiceAgent failed)
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _agent != failed)
+            {
+                return;
+            }
+
+            _agent = null;
+            _remoteSet = false;
+            _heldCandidates.Clear();
+        }
+
+        failed.Dispose();
     }
 
     private async Task JoinerReceiveLoopAsync(Socket sock, CancellationToken ct)

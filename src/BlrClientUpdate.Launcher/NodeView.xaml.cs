@@ -32,6 +32,7 @@ public partial class NodeView : UserControl
     private const int MostServers = 16;
     private const string StunHost = "stun.cloudflare.com";
     private const int StunPort = 3478;
+    private static readonly Version FirstNatVersion = new(1, 11, 0);
     private static readonly string[] Regions = ["AU", "US", "EU", "ASIA", "SA"];
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan OnboardingInterval = TimeSpan.FromSeconds(3);
@@ -75,8 +76,19 @@ public partial class NodeView : UserControl
         }
 
         MaxServersBox.SelectedItem = Math.Min(4, MaxServersBox.Items.Count);
-        SetupLocalAddress.Text = StatusLocalAddress.Text =
+        SetupReach.LocalAddress = StatusReach.LocalAddress =
             _localAddress.Length > 0 ? $"This PC is {_localAddress} on your network." : string.Empty;
+        StatusReach.Picked += (_, _) =>
+        {
+            bool changed = StatusReach.IsNat != (_health?.Nat is { Enabled: true });
+            ReachLogin.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            if (changed)
+            {
+                ReachLogin.UpdateLayout();
+                ReachUsername.Focus();
+                _ = Dispatcher.BeginInvoke(ReachLogin.BringIntoView, DispatcherPriority.Background);     // after the focus has scrolled
+            }
+        };
         IsVisibleChanged += OnIsVisibleChanged;
         _timer.Tick += async (_, _) => await PollAsync();
     }
@@ -251,11 +263,74 @@ public partial class NodeView : UserControl
         UpdateNodeButton.Content = update ? $"Update the node to {VersionText(_package!.Version)}" : null;
         UpdateNodeButton.IsEnabled = !_changing;
 
+        ShowReach();
+
         IReadOnlyList<string> maps = _node.FindNewMaps(_getLiveRoot());
         NewMapsPanel.Visibility = maps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (maps.Count > 0)
         {
             NewMapsText.Text = $"{(maps.Count == 1 ? "This map pack is" : "These map packs are")} in your game but not in the node: {string.Join(", ", maps)}.";
+        }
+    }
+
+    private void ShowReach()
+    {
+        NodeNat? nat = _health?.Nat;
+        if (_health is not null && ReachLogin.Visibility != Visibility.Visible)
+        {
+            StatusReach.IsNat = nat is { Enabled: true };
+        }
+
+        StatusReach.IsEnabled = !_changing && _health is { SetupComplete: true };
+        StatusReach.ShowNat(
+            nat is not null,
+            nat switch
+            {
+                null when _health is not null => "This needs a newer version of the node.",
+                { Enabled: true, Error.Length: > 0 } => $"This doesn't work right now: {nat.Error}.",
+                { Enabled: true, Supported: false } when _health!.Connected => "This Main Server can't do this yet. Until it can, players need port forwarding.",
+                _ => string.Empty
+            });
+    }
+
+    private void OnReachCancelClick(object sender, RoutedEventArgs e) => CloseReachLogin();
+
+    private void CloseReachLogin()
+    {
+        ReachLogin.Visibility = Visibility.Collapsed;
+        ReachPassword.Clear();
+        ReachProblem.Text = string.Empty;
+        ShowReach();
+    }
+
+    private async void OnReachSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_node.Page is not { } page)
+        {
+            return;
+        }
+
+        ReachProblem.Text = string.Empty;
+        ReachSaveButton.IsEnabled = false;
+        try
+        {
+            using var client = new NodePanelClient(page);
+            await client.LogInAsync(ReachUsername.Text.Trim(), ReachPassword.Password, _closed);
+            await client.SetNatAsync(StatusReach.IsNat, _closed);
+            _health = await client.GetHealthAsync(_closed);
+            CloseReachLogin();
+        }
+        catch (NodePanelException ex)
+        {
+            ReachProblem.Text = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            // The launcher is closing.
+        }
+        finally
+        {
+            ReachSaveButton.IsEnabled = true;
         }
     }
 
@@ -315,6 +390,8 @@ public partial class NodeView : UserControl
             return;
         }
 
+        bool nat = _package.Version >= FirstNatVersion;
+        SetupReach.ShowNat(nat, nat ? string.Empty : "This needs a newer version of the node.");
         WaitHeading.Text = waitHeading;
         WaitText.Text = waitText;
         if (_step == 0 && waitHeading.Length == 0)
@@ -693,7 +770,7 @@ public partial class NodeView : UserControl
             }
 
             await client.SaveSettingsAsync(
-                new NodeSettings(NodeNameBox.Text.Trim(), (string)RegionBox.SelectedItem, PublicHostBox.Text.Trim(), (int)MaxServersBox.SelectedItem), ct);
+                new NodeSettings(NodeNameBox.Text.Trim(), (string)RegionBox.SelectedItem, PublicHostBox.Text.Trim(), (int)MaxServersBox.SelectedItem, SetupReach.IsNat), ct);
             NodeOnboarding onboarding = await client.GetOnboardingAsync(ct);
             if (onboarding is { Locked: false, State: not ("waiting" or "approved") })
             {

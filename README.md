@@ -114,7 +114,8 @@ The **Community Node** tab installs the [BLRC Community Node](https://github.com
 - **Download:** the newest release of that repository that has `blrc-community-node-windows.zip`. The launcher compares it with the SHA-256 that GitHub lists. `NodeReleasesUrl` in `BlrClientUpdate.Launcher.csproj` is the address.
 - **Install:** the launcher starts itself once more with administrator rights (`--node-setup`). That part unpacks the node to `C:\Program Files\BLRC\Community Node`, and the node then copies the server files of the game and registers the service `BLRCCommunityNode` with its own low-privilege account. The launcher itself keeps running without administrator rights, and may start and stop the service.
 - **First setup:** the owner login of the node, its name, region, public host and number of game servers, and onboarding with the Main Server under **Play on**. The public host is filled in by asking `stun.cloudflare.com`.
-- **Ports:** the host forwards UDP 7777 to 7790 and UDP 8999 in the router. The browser app is only reachable on the PC itself.
+- **Ports:** by default the host forwards UDP 7777 to 7790 and UDP 8999 in the router. The browser app is only reachable on the PC itself.
+- **NAT traversal:** the host can choose it instead, in the first setup or later with the node's owner login. Players then connect through their own launcher, like in a match hosted by a player, so they need it open. It needs node v1.11 and a Main Server that supports it. Some strict routers and mobile networks can't connect, because there is no relay.
 - **Custom maps:** the node finds map packs by itself. The tab offers to copy the ones that are in the player's game but not in the node.
 - **Uninstall** removes the service, the program and the server files, and keeps the login and settings if the player wants.
 
