@@ -6,6 +6,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0" Margin="0,0,0,16">
@@ -38,7 +39,22 @@
                     Click="OnAccountClick" />
         </Grid>
 
-        <TextBlock Grid.Row="1" Text="Approved mods" Style="{StaticResource SubHeading}" Margin="0,0,0,8" />
+        <DockPanel Grid.Row="1" Margin="0,0,0,8">
+            <Button x:Name="AddMapButton"
+                    DockPanel.Dock="Right"
+                    Content="Add custom map"
+                    ToolTip="Install a map that is not on the approved list, from a .zip file or from its FoxMapInfo.ini"
+                    Style="{StaticResource DarkButton}"
+                    VerticalAlignment="Center"
+                    Margin="12,0,0,0"
+                    Click="OnAddMapClick" />
+            <StackPanel>
+                <TextBlock Text="Mods" Style="{StaticResource SubHeading}" />
+                <TextBlock Text="The game loads only the mods of the server that you join. All other mods stay off."
+                           Style="{StaticResource HintText}"
+                           Margin="0,3,0,0" />
+            </StackPanel>
+        </DockPanel>
 
         <DataGrid x:Name="ModsGrid"
                   Grid.Row="2"
@@ -48,7 +64,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel>
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding Summary}"
                                            ToolTip="{Binding Summary}"
                                            Foreground="{StaticResource TextMutedBrush}"
@@ -58,14 +74,27 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="82" />
-                <DataGridTextColumn Header="Game" Binding="{Binding Game}" Width="58" />
-                <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="72" />
-                <DataGridTextColumn Header="By" Binding="{Binding Author}" Width="110" />
-                <DataGridTemplateColumn Width="112">
+                <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="78" />
+                <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="64" />
+                <DataGridTextColumn Header="By" Binding="{Binding Author}" Width="100" />
+                <DataGridTemplateColumn Header="State" Width="190">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <Button Content="Open page" Style="{StaticResource DarkButton}" Click="OnOpenModClick" />
+                            <TextBlock Text="{Binding State}" Foreground="{Binding Colour}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Width="Auto">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="{Binding ActionText}" Style="{StaticResource DarkButton}" Padding="10,4" MinWidth="92"
+                                        IsEnabled="{Binding CanAct}" ToolTip="{Binding State}" ToolTipService.ShowOnDisabled="True"
+                                        Click="OnActionClick" />
+                                <Button Content="Open page" Style="{StaticResource DarkButton}" Padding="10,4" Margin="6,0,0,0"
+                                        IsEnabled="{Binding HasPage}" ToolTip="The page of this mod on the website, if it has one"
+                                        ToolTipService.ShowOnDisabled="True" Click="OnOpenModClick" />
+                            </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -82,5 +111,12 @@
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
                    Margin="30" />
+
+        <TextBlock x:Name="StatusText"
+                   Grid.Row="3"
+                   Style="{StaticResource HintText}"
+                   TextWrapping="Wrap"
+                   Margin="0,10,0,0"
+                   AutomationProperties.LiveSetting="Polite" />
     </Grid>
 </UserControl>

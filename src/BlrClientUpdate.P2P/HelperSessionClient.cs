@@ -5,6 +5,8 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.P2P;
 
@@ -29,6 +31,16 @@ public sealed record HelperStatusSnapshot(
     int HostedPlayerCount,
     int HostedMaxPlayers,
     string Message);
+
+/// <summary>A mod in the create menu of the game. The main server knows only approved mods, so a custom map has its descriptor.</summary>
+public sealed record MenuMod(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("version")] string Version,
+    [property: JsonPropertyName("custom"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Custom = null)
+{
+    public static MenuMod Of(ModDescriptor mod)
+        => new(mod.Id, mod.Version, ModRules.IsCustom(mod.Id) ? JsonSerializer.Serialize(mod, ProtocolJson.CanonicalManifestOptions) : null);
+}
 
 /// <summary>
 /// Abstraction over a running headless server instance so <see cref="HelperSessionClient"/> can be
@@ -116,6 +128,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
     private string _account = string.Empty;
     private volatile int _userId;
     private volatile bool _autoStopOnLeave;
+    private volatile IReadOnlyList<MenuMod> _menuMods = [];
     private volatile TurnRelayCredentials? _turn;
     private string _selectedRelayHost = string.Empty;
     private int _selectedRelayPort;
@@ -185,6 +198,29 @@ public sealed class HelperSessionClient : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>The game can load the mods of a server. The main server shows servers with mods only then.</summary>
+    public bool ModsSupported { get; set; }
+
+    /// <summary>Checks and opens the files of these mods for a hosted match.</summary>
+    public Func<IReadOnlyList<string>, CancellationToken, Task<HostedMods>>? OpenMods { get; set; }
+
+    /// <summary>Tells the main server which mods are in the create menu of the game. The order gives the map numbers of that menu.</summary>
+    public Task SetMenuModsAsync(IReadOnlyList<MenuMod> mods)
+    {
+        _menuMods = mods;
+        lock (_authLock)
+        {
+            if (!_isAuthenticated)
+            {
+                return Task.CompletedTask;
+            }
+        }
+
+        return SendMenuModsAsync();
+    }
+
+    private Task SendMenuModsAsync() => SendJsonAsync(new { type = "menu_mods", mods = _menuMods }, CancellationToken.None);
 
     /// <summary>
     /// Grace window before auto-stopping after the host leaves when <see cref="AutoStopOnLeave"/> is enabled.
@@ -666,6 +702,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
                 writer.WriteStartObject();
                 writer.WriteString("type"u8, isResume ? "resume"u8 : "hello"u8);
                 writer.WriteString("token"u8, authTokenBytes);
+                writer.WriteBoolean("mods_v1"u8, ModsSupported);
                 writer.WriteEndObject();
             }
 
@@ -747,6 +784,11 @@ public sealed class HelperSessionClient : IAsyncDisposable
                 UpdateStatus(
                     _ownedMatches.IsEmpty ? HelperConnectionState.Connected : HelperConnectionState.Hosting,
                     displayAccount.Length > 0 ? $"P2P helper connected ({displayAccount})" : "P2P helper connected");
+
+                if (_menuMods.Count > 0)
+                {
+                    await SendMenuModsAsync().ConfigureAwait(false);
+                }
 
                 if (msg.TryGetProperty("relays", out JsonElement relaysEl) && relaysEl.ValueKind == JsonValueKind.Array)
                 {
@@ -998,7 +1040,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
 
             IHostedMatch match = _hostFactory is not null
                 ? _hostFactory(_gameExePath, shimHost, cfg)
-                : new HeadlessHostedMatchAdapter(new HeadlessServerHost(_gameExePath, shimHost, cfg, log: _log));
+                : new HeadlessHostedMatchAdapter(new HeadlessServerHost(_gameExePath, shimHost, cfg, log: _log, openMods: OpenMods));
 
             int port = await match.BootAsync(TimeSpan.FromSeconds(60), cancellationToken: ct).ConfigureAwait(false);
             _ownedMatches[matchId] = match;
@@ -1531,6 +1573,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
         MapIndex = GetInt(el, "map_index"),
         GameIndex = GetInt(el, "game_index", 1),
         Maps = GetStringList(el, "maps"),
+        Mods = GetStringList(el, "mods"),
         Modes = GetStringList(el, "modes"),
         RandomMap = GetBool(el, "random_map"),
         RandomMode = GetBool(el, "random_mode"),
@@ -1555,6 +1598,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
         Advertised = GetStringMap(el, "advertised"),
         Hidden = GetStringMap(el, "hidden"),
         Maps = GetStringList(el, "maps"),
+        Mods = GetStringList(el, "mods"),
         Modes = GetStringList(el, "modes"),
         RandomMap = GetBool(el, "random_map"),
         RandomMode = GetBool(el, "random_mode"),

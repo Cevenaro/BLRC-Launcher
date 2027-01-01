@@ -16,6 +16,7 @@ public sealed record HostMatchConfig
     public int MapIndex { get; init; }
     public int GameIndex { get; init; }
     public List<string> Maps { get; init; } = [];
+    public List<string> Mods { get; init; } = [];
     public List<string> Modes { get; init; } = [];
     public bool RandomMap { get; init; }
     public bool RandomMode { get; init; }
@@ -40,6 +41,7 @@ public sealed record RuleUpdateRequest
     public Dictionary<string, string> Advertised { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Hidden { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public List<string> Maps { get; init; } = [];
+    public List<string> Mods { get; init; } = [];
     public List<string> Modes { get; init; } = [];
     public bool RandomMap { get; init; }
     public bool RandomMode { get; init; }
@@ -116,6 +118,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
     private readonly string _shimHost;
     private readonly string _layoutCachePath;
     private readonly Action<string>? _log;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<HostedMods>>? _openMods;
 
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private volatile bool _cancelled;
@@ -130,6 +133,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
     private readonly Dictionary<int, int> _profileTries = [];
 
     private HostMatchConfig _config;
+    private HostedMods _mods = HostedMods.None;
     private int _mapCursor;
     private int _modeCursor;
     private CancellationTokenSource? _watchCts;
@@ -140,8 +144,10 @@ public sealed class HeadlessServerHost : IAsyncDisposable
         string shimHost,
         HostMatchConfig config,
         string? layoutCachePath = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        Func<IReadOnlyList<string>, CancellationToken, Task<HostedMods>>? openMods = null)
     {
+        _openMods = openMods;
         _exePath = Path.GetFullPath(exePath);
         _shimHost = shimHost;
         _config = config;
@@ -230,6 +236,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
         try
         {
             _cancelled = false;
+            _mods = await OpenModsAsync(_config.Mods, cancellationToken).ConfigureAwait(false);
             return await Task.Run(() => BootBlocking(effectiveTimeout, preferredPort, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -238,6 +245,11 @@ public sealed class HeadlessServerHost : IAsyncDisposable
             _lifecycleGate.Release();
         }
     }
+
+    private async Task<HostedMods> OpenModsAsync(IReadOnlyList<string> ids, CancellationToken ct)
+        => ids.Count == 0 ? HostedMods.None
+            : _openMods is null ? throw new InvalidOperationException("This launcher cannot host map mods.")
+            : await _openMods(ids, ct).ConfigureAwait(false);
 
     private int BootBlocking(TimeSpan timeout, int? preferredPort, CancellationToken ct)
     {
@@ -304,6 +316,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
             _engine.RefreshDlc(_layout.GetFunctionName("RefreshDLC"));
             RefreshDlcUnlockables();
             CheckBoot(deadline, "DLC", ct);
+            LoadMods();
 
             _engine.MarkDedicated();
             _engine.Exec($"open {_config.Url}");
@@ -362,6 +375,51 @@ public sealed class HeadlessServerHost : IAsyncDisposable
             }
         }
     }
+
+    private void LoadMods()
+    {
+        if (_mods.Mods.Count == 0)
+        {
+            return;
+        }
+
+        foreach (HostedMod mod in _mods.Mods)
+        {
+            _engine!.InstallMod(mod.Mod.Id, mod.Folder, [.. mod.Mod.Files.Select(f => Path.Combine(mod.Folder, f.Path))]);
+        }
+
+        // The game fills its map list one time at the start.
+        uint store = 0;
+        uint mapClass = 0;
+        foreach (uint obj in _objects!.GetAll())
+        {
+            string name = _objects.GetName(obj);
+            if (name == "FoxDataProvider_MapInfo" && _objects.GetClassName(obj) == "Class")
+            {
+                mapClass = obj;
+            }
+            else if (_objects.GetClassName(obj) == "FoxDataStore_MenuItems" && !name.StartsWith("Default__", StringComparison.Ordinal))
+            {
+                store = obj;
+            }
+        }
+
+        int function = ResolveFunction("GetAllResourceDataProviders");
+        int? providers = _layout!.Off("FoxDataStore_MenuItems", "MapProviders");
+        if (store == 0 || mapClass == 0 || function == 0 || providers is null)
+        {
+            throw new InvalidOperationException("The map list of the game was not found.");
+        }
+
+        byte[] parms = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(parms, mapClass);
+        byte[] list = _engine!.CallOnObject(store, function, parms);
+        _proc!.Write(store + (uint)providers.Value, list.AsSpan(4, 12).ToArray());
+    }
+
+    private MapInfo? FindMap(string name)
+        => Catalog.FindMap(name) ?? _mods.Maps.FirstOrDefault(m =>
+            name.Equals(m.Package, StringComparison.OrdinalIgnoreCase) || name.Equals(m.Provider, StringComparison.OrdinalIgnoreCase));
 
     private void ActivateServerOptions()
     {
@@ -460,6 +518,8 @@ public sealed class HeadlessServerHost : IAsyncDisposable
 
             bool needsRestart = RequiresRestartForRuleChange(oldMerged, newMerged, update.Restart);
 
+            HostedMods mods = needsRestart ? await OpenModsAsync(update.Mods, cancellationToken).ConfigureAwait(false) : HostedMods.None;
+
             string updatedTitle = update.Advertised.TryGetValue("ServerName", out string? newTitle) && !string.IsNullOrWhiteSpace(newTitle)
                 ? newTitle.Trim()
                 : _config.Title;
@@ -487,6 +547,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
             {
                 int previousPort = Port;
                 TerminateProcessOnly();
+                _mods = mods;
                 int boundPort = await Task.Run(
                     () => BootBlocking(TimeSpan.FromSeconds(60), previousPort, cancellationToken),
                     cancellationToken).ConfigureAwait(false);
@@ -1240,7 +1301,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
             string? label = idx > 0 ? _objects.Names.Get(idx) : null;
             if (!string.IsNullOrEmpty(label) && label != "None")
             {
-                MapInfo? info = Catalog.FindMap(label);
+                MapInfo? info = FindMap(label);
                 if (info is not null)
                 {
                     return info.Package;
@@ -1253,7 +1314,7 @@ public sealed class HeadlessServerHost : IAsyncDisposable
 
     private int? ResolveMapIndex(string name)
     {
-        MapInfo? info = Catalog.FindMap(name);
+        MapInfo? info = FindMap(name);
         Dictionary<string, int> table = GetProviderIndexes();
         string[] keys = info is not null ? [info.Package, info.Provider, info.Name] : [name];
         foreach (string key in keys)
@@ -1478,6 +1539,8 @@ public sealed class HeadlessServerHost : IAsyncDisposable
         _engine = null;
         _objects = null;
         _layout = null;
+        _mods.Dispose();
+        _mods = HostedMods.None;
 
         if (proc is not null)
         {

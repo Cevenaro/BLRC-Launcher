@@ -265,11 +265,11 @@ public partial class NodeView : UserControl
 
         ShowReach();
 
-        IReadOnlyList<string> maps = _node.FindNewMaps(_getLiveRoot());
+        IReadOnlyList<NodeMap> maps = _node.FindNewMaps(_getLiveRoot());
         NewMapsPanel.Visibility = maps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (maps.Count > 0)
         {
-            NewMapsText.Text = $"{(maps.Count == 1 ? "This map pack is" : "These map packs are")} in your game but not in the node: {string.Join(", ", maps)}.";
+            NewMapsText.Text = $"{(maps.Count == 1 ? "This map pack is" : "These map packs are")} in your game, but the node does not have the same version: {string.Join(", ", maps.Select(static m => m.Name))}.";
         }
     }
 
@@ -585,7 +585,7 @@ public partial class NodeView : UserControl
     {
         string live = _getLiveRoot();
         CopyMapsButton.IsEnabled = false;
-        await ChangeAsync(() => _node.CopyMapsAsync(live, _node.FindNewMaps(live), _closed));
+        await ChangeAsync(() => _node.CopyMapsAsync(_node.FindNewMaps(live), _closed));
         CopyMapsButton.IsEnabled = true;
     }
 
