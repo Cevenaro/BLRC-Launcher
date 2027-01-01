@@ -74,7 +74,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="68" />
+                <DataGridTextColumn Header="Version" Binding="{Binding Version}" Width="78" />
                 <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="64" />
                 <DataGridTextColumn Header="By" Binding="{Binding Author}" Width="100" />
                 <DataGridTemplateColumn Header="State" Width="190">
