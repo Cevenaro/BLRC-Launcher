@@ -108,6 +108,30 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow runs the t
 
 ---
 
+## Full Game Installer (Switched Off)
+
+The launcher contains an installer for the full v1.40 game, with pause, resume and repair. It is **switched off**: players see no button and the launcher sends no request for it. Client updates are separate and still refuse `BLR.exe`.
+
+How it works:
+- A file list signed with the publisher key names every game file with its size and SHA-256. Only the built-in key is accepted.
+- The files are downloaded from one or more addresses. Each file is checked against the signed list before it is moved into place, and `BLR.exe` comes last.
+- A repair downloads only missing or changed files. It keeps files that the game or the player changes (`FoxGame/Config`, `FoxGame/Localization`, logs, screenshots, PunkBuster) and files that come from client updates.
+
+To turn it on:
+1. Make a `.zip` of a **clean** stock game, with 7-Zip set to the format `zip` and the method `Deflate` (or the level `Store`). A `.7z` does not work, because single files can't be downloaded out of it. Don't use a folder that the game was played or patched in.
+2. Create the signed list. It names the `.zip`, so don't rename or change the `.zip` afterwards:
+   ```bash
+   dotnet run --project src/BlrClientUpdate.Cli -- game-list --zip ./blr-v140.zip --out ./game-list.json
+   ```
+   Check the `Left out:` lines. They name files that are not part of the stock game.
+3. Host the `.zip` and `game-list.json` on a server that supports HTTP range requests.
+4. In `src/BlrClientUpdate.Launcher/GameInstall/GameInstallOptions.cs`, set `ListUrl` to the address of `game-list.json`, `FileUrls` to the folder that holds the `.zip`, and `Enabled` to `true`. With more than one folder, the launcher tries the next one when a download fails.
+5. Change the test `Installer_IsSwitchedOff_AndSendsNothing`, which guards the switch, and publish a launcher release.
+
+To host the game as single files instead of a `.zip`, use `game-list --live <stock Live folder>` and upload the folder with the same paths.
+
+---
+
 ## Running Tests
 
 ```bash

@@ -99,6 +99,7 @@
                 <ColumnDefinition Width="96" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <TextBlock Grid.Column="0"
@@ -123,6 +124,16 @@
                     Style="{StaticResource DarkButton}"
                     MinWidth="124"
                     Click="OnLocateExeClick" />
+
+            <!-- Shown only when GameInstallOptions.Current is switched on. -->
+            <Button x:Name="InstallGameButton"
+                    Grid.Column="3"
+                    Content="Install Game..."
+                    Style="{StaticResource DarkButton}"
+                    MinWidth="110"
+                    Margin="8,0,0,0"
+                    Visibility="Collapsed"
+                    Click="OnInstallGameClick" />
         </Grid>
 
         <!-- 3. Progress Bar + Status -->

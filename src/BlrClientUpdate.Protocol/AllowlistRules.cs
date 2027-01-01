@@ -228,12 +228,23 @@ public static class AllowlistRules
     /// </summary>
     public static string ResolveSafeDestination(string liveRoot, string relativePath)
     {
+        EnsureAllowedManifestPath(relativePath);
+        return ResolveInsideRoot(liveRoot, relativePath);
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="relativePath"/> under <paramref name="liveRoot"/> with the same containment and
+    /// reparse-point checks as <see cref="ResolveSafeDestination"/>, but without the client update allowlist.
+    /// Only the full-game installer uses it, after <see cref="GameInstallRules"/> accepted the path.
+    /// </summary>
+    public static string ResolveInsideRoot(string liveRoot, string relativePath)
+    {
         if (string.IsNullOrWhiteSpace(liveRoot))
         {
             throw new AllowlistViolationException("Live root directory path must not be empty.");
         }
 
-        EnsureAllowedManifestPath(relativePath);
+        relativePath = NormalizeRelativePath(relativePath);
 
         string rootFull;
         try
