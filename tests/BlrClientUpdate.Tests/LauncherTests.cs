@@ -270,6 +270,16 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, "-windowed", "-windowed -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\" -autologin")]
+    [InlineData(true, "-autologin", "-autologin -Region=0 -serverurl=au-main.blr-au.com -servername=\"US / AU\"")]
+    [InlineData(false, "-windowed", "-windowed")]
+    public void BuildLaunchArguments_AddsAutoLoginOnlyWithProxy(bool hasProxy, string userArgs, string expected)
+    {
+        Assert.Equal(expected, GameLauncher.BuildLaunchArguments(
+            hasProxy, "au-main.blr-au.com", "US / AU", userArgs, autoLogin: true));
+    }
+
+    [Theory]
     [InlineData(0.5, "-scopefix=0.5")]
     [InlineData(0.8, "-scopefix=0.8")]
     [InlineData(0.83, "-scopefix=0.85")]

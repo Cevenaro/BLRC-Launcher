@@ -142,7 +142,8 @@ public static class GameLauncher
     /// When <paramref name="hasProxyDll"/> is <see langword="true"/> and <paramref name="helperPipeName"/>
     /// is non-empty, appends <c>-helperpipe=&lt;helperPipeName&gt;</c>. With the proxy and
     /// <paramref name="scopeFix302"/>, appends <c>-scopefix</c> and <c>-scopefix=&lt;scopeFixScale&gt;</c>.
-    /// The bare flag keeps the fix on for a proxy that does not yet read the scale.
+    /// The bare flag keeps the fix on for a proxy that does not yet read the scale. With the proxy and
+    /// <paramref name="autoLogin"/>, appends <c>-autologin</c>: the game logs in by itself with its saved login.
     /// </summary>
     public static string BuildLaunchArguments(
         bool hasProxyDll,
@@ -151,13 +152,14 @@ public static class GameLauncher
         string? userArgs,
         string? helperPipeName = null,
         bool scopeFix302 = false,
-        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale)
+        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale,
+        bool autoLogin = false)
     {
         (string cleanHost, int port) = SplitHostPort(serverTarget);
         string cleanedUserArgs = LauncherSettingsService.StripCredentialTokens(userArgs);
 
         return hasProxyDll
-            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName, scopeFix302, scopeFixScale)
+            ? BuildProxyCliTail(cleanedUserArgs, cleanHost, port, serverName, helperPipeName, scopeFix302, scopeFixScale, autoLogin)
             : cleanedUserArgs;
     }
 
@@ -172,7 +174,8 @@ public static class GameLauncher
         string? userArgs,
         string? helperPipeName = null,
         bool scopeFix302 = false,
-        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale)
+        double scopeFixScale = LauncherSettingsService.DefaultScopeFixScale,
+        bool autoLogin = false)
     {
         string verifiedLiveRoot = StockExeVerifier.VerifyStockExe(liveRoot);
         string exePath = StockExeVerifier.GetExpectedExePath(verifiedLiveRoot);
@@ -186,7 +189,7 @@ public static class GameLauncher
         }
 
         bool hasProxy = HasProxyDll(verifiedLiveRoot);
-        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName, scopeFix302, scopeFixScale);
+        string arguments = BuildLaunchArguments(hasProxy, serverTarget, serverName, userArgs, helperPipeName, scopeFix302, scopeFixScale, autoLogin);
 
         if (hasProxy)
         {
@@ -213,9 +216,10 @@ public static class GameLauncher
         string serverName,
         string? helperPipeName,
         bool scopeFix302,
-        double scopeFixScale)
+        double scopeFixScale,
+        bool autoLogin)
     {
-        var parts = new List<string>(7);
+        var parts = new List<string>(8);
         if (cleanedArgs.Length > 0)
         {
             parts.Add(cleanedArgs);
@@ -263,6 +267,11 @@ public static class GameLauncher
             double scale = LauncherSettingsService.NormalizeScopeFixScale(scopeFixScale);
             parts.Add("-scopefix");
             parts.Add("-scopefix=" + scale.ToString("0.0#", CultureInfo.InvariantCulture));
+        }
+
+        if (autoLogin && !cleanedArgs.Contains("-autologin", StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add("-autologin");
         }
 
         return string.Join(' ', parts);
