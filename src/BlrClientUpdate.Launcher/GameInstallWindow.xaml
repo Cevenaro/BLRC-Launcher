@@ -1,0 +1,83 @@
+<Window x:Class="BlrClientUpdate.Launcher.GameInstallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Install Game"
+        Icon="Assets/app.ico"
+        Width="560"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource BgWindowBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <StackPanel Margin="20,18,20,18">
+        <TextBlock Text="Blacklight: Retribution v1.40"
+                   Foreground="#F97316"
+                   FontFamily="Segoe UI"
+                   FontSize="16"
+                   FontWeight="Bold" />
+        <TextBlock x:Name="SummaryText"
+                   Text="Loading the file list..."
+                   Foreground="{StaticResource TextMutedBrush}"
+                   FontFamily="Segoe UI"
+                   FontSize="12"
+                   Margin="0,3,0,16"
+                   TextWrapping="Wrap" />
+
+        <TextBlock Text="Folder"
+                   Foreground="{StaticResource TextLabelBrush}"
+                   FontFamily="Segoe UI"
+                   FontSize="12.5"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,5" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="FolderBox"
+                     Grid.Column="0"
+                     Style="{StaticResource DarkTextBox}"
+                     IsReadOnly="True"
+                     FontFamily="Consolas"
+                     FontSize="12"
+                     Margin="0,0,8,0" />
+            <Button x:Name="BrowseButton"
+                    Grid.Column="1"
+                    Content="Browse..."
+                    Style="{StaticResource DarkButton}"
+                    MinWidth="90"
+                    Click="OnBrowseClick" />
+        </Grid>
+
+        <ProgressBar x:Name="InstallProgressBar"
+                     Style="{StaticResource DarkProgressBar}"
+                     Maximum="100"
+                     Value="0"
+                     Margin="0,16,0,0" />
+        <TextBlock x:Name="ProgressText"
+                   Foreground="{StaticResource TextMutedBrush}"
+                   FontFamily="Segoe UI"
+                   FontSize="12"
+                   MinHeight="32"
+                   Margin="0,6,0,14"
+                   TextWrapping="Wrap" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="PauseButton"
+                    Content="Pause"
+                    Style="{StaticResource DarkButton}"
+                    MinWidth="90"
+                    Margin="0,0,8,0"
+                    IsEnabled="False"
+                    Click="OnPauseClick" />
+            <Button x:Name="StartButton"
+                    Content="Install"
+                    Style="{StaticResource AccentButton}"
+                    MinWidth="120"
+                    Click="OnStartClick" />
+        </StackPanel>
+    </StackPanel>
+</Window>

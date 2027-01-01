@@ -59,6 +59,11 @@ public sealed class LauncherSettings
     [JsonPropertyName("scope_fix_scale")]
     public double ScopeFixScale { get; set; } = LauncherSettingsService.DefaultScopeFixScale;
 
+    /// <summary>Folder of a paused full-game install. Only written to <c>launcher.json</c> while there is one.</summary>
+    [JsonPropertyName("unfinished_game_install")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnfinishedGameInstall { get; set; }
+
     /// <summary>
     /// Returns the configured publisher public key override when non-empty, or the default pinned key.
     /// </summary>
@@ -289,6 +294,7 @@ public sealed class LauncherSettingsService
         settings.AutoStopHostedServerOnLeave = clean.AutoStopHostedServerOnLeave;
         settings.ScopeFix302 = clean.ScopeFix302;
         settings.ScopeFixScale = clean.ScopeFixScale;
+        settings.UnfinishedGameInstall = clean.UnfinishedGameInstall;
     }
 
     /// <summary>
@@ -377,7 +383,8 @@ public sealed class LauncherSettingsService
             Account = (source.Account ?? string.Empty).Trim(),
             AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave,
             ScopeFix302 = source.ScopeFix302,
-            ScopeFixScale = NormalizeScopeFixScale(source.ScopeFixScale)
+            ScopeFixScale = NormalizeScopeFixScale(source.ScopeFixScale),
+            UnfinishedGameInstall = string.IsNullOrWhiteSpace(source.UnfinishedGameInstall) ? null : source.UnfinishedGameInstall.Trim()
         };
     }
 

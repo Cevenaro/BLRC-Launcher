@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Cli;
@@ -70,6 +71,7 @@ public static class CliApp
                 "pubkey" => await ExecutePubkeyAsync(parsed, stdout, env).ConfigureAwait(false),
                 "add-server" => await ExecuteAddServerAsync(parsed, stdout, env).ConfigureAwait(false),
                 "scan" => await ExecuteScanAsync(parsed, stdout, ct).ConfigureAwait(false),
+                "game-list" => await ExecuteGameListAsync(parsed, stdout, env, ct).ConfigureAwait(false),
                 "build-envelope" => await ExecuteBuildEnvelopeAsync(parsed, stdout, env, ct).ConfigureAwait(false),
                 "push" => await ExecutePushAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
                 "status" => await ExecuteStatusAsync(parsed, stdout, httpClient, env, ct).ConfigureAwait(false),
@@ -197,6 +199,42 @@ public static class CliApp
         await stdout.WriteLineAsync(
                 $"Saved server '{saved.Name}' -> {saved.Url} (default: {(isDefault ? "yes" : "no")}) in {configPath}")
             .ConfigureAwait(false);
+        return 0;
+    }
+
+    private static async Task<int> ExecuteGameListAsync(
+        ParsedCommandLine cmd,
+        TextWriter stdout,
+        Func<string, string?> env,
+        CancellationToken ct)
+    {
+        const string Usage = "Usage: game-list (--zip <game.zip> | --live <stock-live-dir>) --out <file> [--key <path>]";
+        cmd.EnsureAllowedOptions("game-list", ["--zip", "--live", "--out", "--key"]);
+        string? zip = cmd.GetOption("--zip");
+        string? live = cmd.GetOption("--live");
+        if (string.IsNullOrWhiteSpace(zip) == string.IsNullOrWhiteSpace(live))
+        {
+            throw new CliUsageException($"Give either --zip or --live. {Usage}");
+        }
+
+        string output = Path.GetFullPath(cmd.GetRequiredOption("--out", Usage));
+        PublisherKeyFile key = Ed25519Signing.LoadKeyFile(
+            OperatorConfigStore.ResolveKeyFilePath(cmd.GetOption("--key"), cmd.GetOption("--home"), env));
+        GameListResult result = string.IsNullOrWhiteSpace(zip)
+            ? await GameListBuilder.FromFolderAsync(live!, ct: ct).ConfigureAwait(false)
+            : await GameListBuilder.FromZipAsync(zip, ct: ct).ConfigureAwait(false);
+
+        WriteTextFileAtomically(output, JsonSerializer.Serialize(SignedGameInstallList.Create(result.List, key), ProtocolJson.Options));
+        foreach (string path in result.LeftOut)
+        {
+            await stdout.WriteLineAsync($"Left out: {path}").ConfigureAwait(false);
+        }
+
+        await stdout.WriteLineAsync(
+                $"Signed {result.List.Files.Count} files ({PublisherClient.FormatByteSize(result.List.Files.Sum(static f => f.Size))}, " +
+                $"download {PublisherClient.FormatByteSize(result.List.Files.Sum(static f => f.PackedSize))}): {output}")
+            .ConfigureAwait(false);
+        await stdout.WriteLineAsync($"Key fingerprint: {key.Fingerprint}").ConfigureAwait(false);
         return 0;
     }
 
@@ -573,6 +611,7 @@ public static class CliApp
               blr-cu pubkey [--key <path>]
               blr-cu add-server <name> <admin-url> --token <token> [--default]
               blr-cu scan --live <patches-live-dir> [--blr-ini <path>] [--enforce-ini] [--no-auto-ini]
+              blr-cu game-list (--zip <game.zip> | --live <stock-live-dir>) --out <file> [--key <path>]
               blr-cu build-envelope --live <patches-live-dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
               blr-cu push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
               blr-cu status [--server <url-or-name>] [--token <token>]

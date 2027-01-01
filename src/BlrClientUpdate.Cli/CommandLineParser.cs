@@ -114,6 +114,7 @@ public sealed class ParsedCommandLine
         "--server",
         "--token",
         "--live",
+        "--zip",
         "--blr-ini",
         "--version",
         "--notes",

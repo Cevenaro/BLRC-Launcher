@@ -165,6 +165,7 @@ public partial class MainWindow : Window
     {
         InstallPathBox.Text = _settings.Install;
         OptionsTextBox.Text = _settings.Args;
+        InstallGameButton.Visibility = GameInstallOptions.Current.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
 
         _suppressScopeFixChanged = true;
         try
@@ -329,6 +330,36 @@ public partial class MainWindow : Window
         RefreshActionStates();
 
         await RunUpdateCheckAsync();
+    }
+
+    private async void OnInstallGameClick(object sender, RoutedEventArgs e)
+    {
+        if (!GameInstallOptions.Current.IsAvailable || _isApplyingUpdate || _isLaunching || _isGameRunning || HasActiveHostedServer)
+        {
+            return;
+        }
+
+        // Only the built-in key counts here, because this list contains BLR.exe.
+        using var service = new GameInstallService(GameInstallOptions.Current, LauncherSettingsService.DefaultPublisherPublicKey);
+        var window = new GameInstallWindow(
+            service,
+            _settings.UnfinishedGameInstall ?? _settings.Install,
+            _lastCheckResult?.Manifest?.Files.Select(static f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase))
+        {
+            Owner = this
+        };
+
+        bool complete = window.ShowDialog() == true;
+        _settings.UnfinishedGameInstall = !complete && Directory.Exists(Path.Combine(window.Folder, GameInstallRules.StateFolder))
+            ? window.Folder
+            : null;
+        SaveCurrentUiFieldsToSettings();
+        if (complete)
+        {
+            _settings.Install = window.Folder;
+            await VerifyConfiguredInstallAndCheckAsync();
+            SaveCurrentUiFieldsToSettings();
+        }
     }
 
     private async void OnSettingsClick(object sender, RoutedEventArgs e)
@@ -1174,6 +1205,7 @@ public partial class MainWindow : Window
         bool busyWithInstallOrServer = busyWithWriteOrLaunch || hostingActive;
 
         LocateButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe;
+        InstallGameButton.IsEnabled = !busyWithInstallOrServer && !_isVerifyingExe && !_isCheckingUpdates;
         SettingsButton.IsEnabled = !busyWithInstallOrServer;
         ServersButton.IsEnabled = !busyWithInstallOrServer;
         ServerComboBox.IsEnabled = !busyWithInstallOrServer;
