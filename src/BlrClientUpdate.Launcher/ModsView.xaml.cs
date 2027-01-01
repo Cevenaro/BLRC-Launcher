@@ -63,6 +63,7 @@ public partial class ModsView : UserControl
         ModService? mods = _mods;
         Task<IReadOnlyList<CommunityMod>> siteTask = ReadSiteAsync(notes);
         IReadOnlyList<InstalledMod> installed = [];
+        bool listLoaded = false;
         if (mods is null)
         {
             notes.Add("Select your game in Settings to download mods.");
@@ -72,6 +73,7 @@ public partial class ModsView : UserControl
             try
             {
                 await mods.RefreshAsync(_closed);
+                listLoaded = true;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException ||
                                        (ex is OperationCanceledException && !_closed.IsCancellationRequested))
@@ -88,7 +90,7 @@ public partial class ModsView : UserControl
             installed = await Task.Run(() => mods.InspectAsync(_closed));
         }
 
-        IReadOnlyList<ModRow> rows = ModRow.Build(await siteTask, mods?.Listed ?? [], installed);
+        IReadOnlyList<ModRow> rows = ModRow.Build(await siteTask, mods?.Listed ?? [], installed, listLoaded);
         ModsGrid.ItemsSource = rows;
         ModsText.Text = rows.Count == 0 ? "There are no mods yet." : string.Empty;
         StatusText.Text = string.Join(" ", notes);
@@ -107,13 +109,16 @@ public partial class ModsView : UserControl
         }
     }
 
-    private async void OnDownloadClick(object sender, RoutedEventArgs e)
+    private async void OnActionClick(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not ModRow row || _mods is not { } mods)
+        if (((FrameworkElement)sender).DataContext is ModRow { CanAct: true } row && _mods is { } mods)
         {
-            return;
+            await (row.Installed ? UninstallAsync(row, mods) : DownloadAsync(row, mods));
         }
+    }
 
+    private async Task DownloadAsync(ModRow row, ModService mods)
+    {
         bool downloading = true;
         var progress = new Progress<double>(p =>
         {
@@ -168,14 +173,8 @@ public partial class ModsView : UserControl
         });
     }
 
-    private async void OnRemoveClick(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is not ModRow row || _mods is not { } mods)
-        {
-            return;
-        }
-
-        await RunAsync($"Removing {row.Name}...", async () =>
+    private Task UninstallAsync(ModRow row, ModService mods) =>
+        RunAsync($"Uninstalling {row.Name}...", async () =>
         {
             await Task.Run(() =>
             {
@@ -190,7 +189,6 @@ public partial class ModsView : UserControl
             });
             await ShowModsAsync();
         });
-    }
 
     /// <summary>One change at a time. The status line shows what runs, and then what went wrong.</summary>
     private async Task RunAsync(string status, Func<Task> work)

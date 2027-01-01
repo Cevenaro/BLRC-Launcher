@@ -24,16 +24,17 @@ public sealed class ModRowTests
             [new InstalledMod("canyon", Mod("canyon", "Canyon"), ModState.Ready, "Ready")]);
 
         Assert.Equal(["Bulwark", "Canyon", "Red Dot"], rows.Select(static r => r.Name));
-        Assert.Equal(["Not installed", "Installed", "Only on the website"], rows.Select(static r => r.State));
-        Assert.Equal([true, false, false], rows.Select(static r => r.CanDownload));
-        Assert.Equal([false, true, false], rows.Select(static r => r.CanRemove));
+        Assert.Equal(["Not installed", "Installed", "On the website only. The selected server does not offer it for the game yet."],
+            rows.Select(static r => r.State));
+        Assert.Equal(["Download", "Uninstall", "Download"], rows.Select(static r => r.ActionText));
+        Assert.Equal([true, true, false], rows.Select(static r => r.CanAct));
         Assert.Equal(["/mods/bulwark", "", "/mods/Red Dot"], rows.Select(static r => r.Page));
         Assert.Equal("From the site (Map: DM, SND)", rows[0].Summary);
         Assert.Equal("5 MB", rows[0].Size);
     }
 
     [Fact]
-    public void Installed_mods_with_a_problem_say_why_and_can_be_removed()
+    public void Installed_mods_with_a_problem_say_why_and_can_be_replaced_or_uninstalled()
     {
         IReadOnlyList<ModRow> rows = ModRow.Build([], [Listed("canyon", "Canyon"), Listed("blocked", "Blocked", approved: false)],
         [
@@ -44,9 +45,19 @@ public sealed class ModRowTests
         ]);
 
         Assert.Equal(["Canyon", "Blocked", "MyMap", "Other"], rows.Select(static r => r.Name));
-        Assert.Equal([true, false, false, false], rows.Select(static r => r.CanDownload));
-        Assert.All(rows, static r => Assert.True(r.CanRemove));
+        Assert.Equal(["Download", "Uninstall", "Uninstall", "Uninstall"], rows.Select(static r => r.ActionText));
+        Assert.All(rows, static r => Assert.True(r.CanAct));
         Assert.Equal(Path.Combine("DLC", "MyMap"), rows[2].Folder);
+    }
+
+    [Fact]
+    public void A_mod_that_the_selected_server_does_not_list_is_still_one_row()
+    {
+        ModRow row = Assert.Single(ModRow.Build(
+            [OnSite("Canyon")], [], [new InstalledMod("canyon", Mod("canyon", "Canyon"), ModState.Ready, "Ready")], listLoaded: false));
+
+        Assert.Equal(("Uninstall", "/mods/Canyon"), (row.ActionText, row.Page));
+        Assert.Equal("Not available now.", Assert.Single(ModRow.Build([OnSite("Canyon")], [], [], listLoaded: false)).State);
     }
 
     [Fact]
@@ -56,7 +67,6 @@ public sealed class ModRowTests
         ModRow row = Assert.Single(ModRow.Build([], [], [new InstalledMod(Id, Mod(Id, "My map"), ModState.Unverified, "Unverified")]));
 
         Assert.Equal(("My map", "01234567", "", "Unverified"), (row.Name, row.Version, row.Author, row.State));
-        Assert.True(row.CanRemove);
-        Assert.False(row.CanDownload);
+        Assert.Equal(("Uninstall", true), (row.ActionText, row.CanAct));
     }
 }

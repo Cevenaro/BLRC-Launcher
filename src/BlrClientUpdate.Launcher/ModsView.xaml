@@ -1,9 +1,6 @@
 <UserControl x:Class="BlrClientUpdate.Launcher.ModsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="ShowWhen" />
-    </UserControl.Resources>
     <Grid Margin="24,22,24,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -91,12 +88,12 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="{Binding DownloadText}" Style="{StaticResource AccentButton}" Padding="10,4"
-                                        Visibility="{Binding CanDownload, Converter={StaticResource ShowWhen}}" Click="OnDownloadClick" />
-                                <Button Content="Remove" Style="{StaticResource DarkButton}" Padding="10,4" Margin="6,0,0,0"
-                                        Visibility="{Binding CanRemove, Converter={StaticResource ShowWhen}}" Click="OnRemoveClick" />
+                                <Button Content="{Binding ActionText}" Style="{StaticResource DarkButton}" Padding="10,4" MinWidth="92"
+                                        IsEnabled="{Binding CanAct}" ToolTip="{Binding State}" ToolTipService.ShowOnDisabled="True"
+                                        Click="OnActionClick" />
                                 <Button Content="Open page" Style="{StaticResource DarkButton}" Padding="10,4" Margin="6,0,0,0"
-                                        Visibility="{Binding HasPage, Converter={StaticResource ShowWhen}}" Click="OnOpenModClick" />
+                                        IsEnabled="{Binding HasPage}" ToolTip="The page of this mod on the website, if it has one"
+                                        ToolTipService.ShowOnDisabled="True" Click="OnOpenModClick" />
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>

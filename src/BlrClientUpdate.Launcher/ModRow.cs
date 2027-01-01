@@ -7,14 +7,15 @@ namespace BlrClientUpdate.Launcher;
 /// <param name="Id">The mod on the list of the game server, or empty.</param>
 /// <param name="Folder">The folder of a map that was copied by hand.</param>
 /// <param name="Page">Path of the mod's page on the site, or empty.</param>
-/// <param name="DownloadText">Text of the download button, or empty when there is nothing to download.</param>
+/// <param name="Installed">The first button uninstalls the mod instead of downloading it.</param>
+/// <param name="CanAct">The first button works. The state says why it does not.</param>
 public sealed record ModRow(
     string Name, string Summary, string Author, string Version, string Size, string State, string Colour,
-    string Id = "", string Folder = "", string Page = "", string DownloadText = "", bool CanRemove = false)
+    string Id = "", string Folder = "", string Page = "", bool Installed = false, bool CanAct = true)
 {
     private const string Good = "#3DDC97", Bad = "#F87171", Warning = "#FF8A4F", Muted = "#A3B2B9";
 
-    public bool CanDownload => DownloadText.Length > 0;
+    public string ActionText => Installed ? "Uninstall" : "Download";
 
     public bool HasPage => Page.Length > 0;
 
@@ -22,8 +23,10 @@ public sealed record ModRow(
     /// The mods of the game server, then what else is installed, then mods that only the site has. The site and the server
     /// don't share an id yet, so a mod gets its page by name.
     /// </summary>
+    /// <param name="listLoaded">False when the list of the game server could not be read.</param>
     public static IReadOnlyList<ModRow> Build(
-        IReadOnlyList<CommunityMod> site, IReadOnlyList<ListedMod> listed, IReadOnlyList<InstalledMod> installed)
+        IReadOnlyList<CommunityMod> site, IReadOnlyList<ListedMod> listed, IReadOnlyList<InstalledMod> installed,
+        bool listLoaded = true)
     {
         var rows = new List<ModRow>();
         foreach (ModDescriptor mod in listed.Where(static m => m.Approved).Select(static m => m.Mod).OrderBy(static m => m.Name, StringComparer.OrdinalIgnoreCase))
@@ -32,16 +35,16 @@ public sealed record ModRow(
             ModRow row = Describe(mod, site.FirstOrDefault(s => SameName(s, mod)));
             rows.Add(here switch
             {
-                null => row with { State = "Not installed", Colour = Muted, DownloadText = "Download" },
-                { State: ModState.Ready } => row with { State = "Installed", Colour = Good, CanRemove = true },
-                _ => row with { State = here.Text, Colour = Warning, DownloadText = "Download", CanRemove = true }
+                null => row with { State = "Not installed", Colour = Muted },
+                { State: ModState.Ready } => row with { State = "Installed", Colour = Good, Installed = true },
+                _ => row with { State = here.Text, Colour = Warning }
             });
         }
 
         foreach (InstalledMod other in installed.Where(i => rows.All(r => r.Id.Length == 0 || r.Id != i.Id)))
         {
             ModRow row = other.Mod is { } mod
-                ? Describe(mod, null)
+                ? Describe(mod, other.Folder is null && !ModRules.IsCustom(other.Id) ? site.FirstOrDefault(s => SameName(s, mod)) : null)
                 : new ModRow(other.Id, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
             rows.Add(row with
             {
@@ -54,12 +57,14 @@ public sealed record ModRow(
                 Author = other.Folder is null && !ModRules.IsCustom(other.Id) ? row.Author : string.Empty,
                 State = other.Text,
                 Colour = other.State == ModState.Refused ? Bad : Warning,
-                CanRemove = true
+                Installed = true
             });
         }
 
-        rows.AddRange(site.Where(s => !listed.Any(m => m.Approved && SameName(s, m.Mod))).Select(static s => new ModRow(
-            s.Title, s.Summary, s.Author, s.Version, SizeText(s.Size), "Only on the website", Muted, Page: s.Page)));
+        rows.AddRange(site.Where(s => rows.All(r => r.Page != s.Page)).ToList().Select(s => new ModRow(
+            s.Title, s.Summary, s.Author, s.Version, SizeText(s.Size),
+            listLoaded ? "On the website only. The selected server does not offer it for the game yet." : "Not available now.",
+            Muted, Page: s.Page, CanAct: false)));
         return rows;
     }
 
