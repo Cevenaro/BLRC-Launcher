@@ -7,10 +7,6 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>BLRC Launcher</AssemblyName>
     <RootNamespace>BlrClientUpdate.Launcher</RootNamespace>
-    <Version>1.0.7</Version>
-    <AssemblyVersion>1.0.7.0</AssemblyVersion>
-    <FileVersion>1.0.7.0</FileVersion>
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>BLRC Launcher 1.40</Product>
     <Description>Standalone Windows launcher and delta patch updater for Blacklight: Retribution v1.40</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -18,6 +14,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <!-- Where the launcher finds its own updates: the releases of this repository. Empty switches self-updating off. The
+       self-update test replaces it. -->
+  <PropertyGroup>
+    <LauncherReleasesUrl Condition="'$(LauncherReleasesUrl)' == ''">https://api.github.com/repos/Cevenaro/BLRC-Launcher/releases?per_page=50</LauncherReleasesUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="LauncherReleasesUrl" Value="$(LauncherReleasesUrl)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />

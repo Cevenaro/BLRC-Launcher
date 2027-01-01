@@ -471,7 +471,7 @@ public sealed class PublisherClient(HttpClient httpClient)
 
     /// <summary>
     /// Computes the next monotonic <see cref="ReleaseVersion"/> (<c>highest.Next()</c>,
-    /// or <c>v140-build-v1.0.1</c> when no releases exist yet).
+    /// or <c>v140-build-v1.0.1</c> when no releases exist yet). Beta releases are ignored: a beta needs an explicit version.
     /// </summary>
     public static ReleaseVersion ComputeNextVersion(IEnumerable<ReleaseSummaryDto>? existingReleases)
     {
@@ -481,6 +481,7 @@ public sealed class PublisherClient(HttpClient httpClient)
             foreach (ReleaseSummaryDto release in existingReleases)
             {
                 if (ReleaseVersion.TryParse(release.Version, out ReleaseVersion? parsed) &&
+                    !parsed.IsBeta &&
                     (highest is null || parsed > highest))
                 {
                     highest = parsed;

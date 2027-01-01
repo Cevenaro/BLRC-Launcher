@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- The only place that sets the program version. "1.1.0-beta.1" builds the beta launcher, "1.1.0" the live one. -->
+  <PropertyGroup>
+    <Version>1.1.0-beta.1</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>

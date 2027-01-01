@@ -142,7 +142,7 @@ public sealed class LauncherTests : IDisposable
         Assert.DoesNotContain("?user=", diskJson, StringComparison.OrdinalIgnoreCase);
 
         LauncherSettings reloaded = service.Load();
-        Assert.Equal("https://client-updates.blr-au.com", reloaded.UpdateUrl);
+        Assert.Equal(LauncherSettingsService.DefaultUpdateUrl, reloaded.UpdateUrl);
         Assert.Equal("-windowed -ResX=1920 -ResY=1080", reloaded.Args);
         Assert.Equal("player1", reloaded.Account);
         Assert.Equal("Localhost", reloaded.Selected);
@@ -156,7 +156,7 @@ public sealed class LauncherTests : IDisposable
         string settingsPath = Path.Combine(_tempDir, "defaults-launcher.json");
         var service = new LauncherSettingsService(settingsPath);
         LauncherSettings fresh = service.Load();
-        Assert.Equal("https://client-updates.blr-au.com", fresh.UpdateUrl);
+        Assert.Equal(LauncherSettingsService.DefaultUpdateUrl, fresh.UpdateUrl);
         Assert.Equal(string.Empty, fresh.PublisherKey);
         Assert.Equal("We/s+4fIQf3EKDRKuCtg25pKtyoi6YP9gMNV8noCC1U=", fresh.EffectivePublisherKey);
 

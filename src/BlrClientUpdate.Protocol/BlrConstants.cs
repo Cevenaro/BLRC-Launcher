@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace BlrClientUpdate.Protocol;
 
 /// <summary>
@@ -5,17 +7,24 @@ namespace BlrClientUpdate.Protocol;
 /// </summary>
 public static class BlrConstants
 {
+    /// <summary>
+    /// Version of this build. It comes from <c>Directory.Build.props</c>, which is the only place that sets it. A version
+    /// with <c>-beta.N</c> makes the beta launcher: its own title, settings file, update address and release track.
+    /// </summary>
+    public static LauncherVersion Version { get; } = LauncherVersion.Parse(
+        typeof(BlrConstants).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion);
+
     /// <summary>Window and product title displayed by the standalone player launcher.</summary>
-    public const string LauncherDisplayTitle = "BLRC Launcher 1.40 v1.0.7";
+    public static string LauncherDisplayTitle { get; } = $"BLRC Launcher 1.40 {Version.DisplayText}";
 
     /// <summary>Alias for <see cref="LauncherDisplayTitle"/>.</summary>
-    public const string LauncherWindowTitle = LauncherDisplayTitle;
+    public static string LauncherWindowTitle => LauncherDisplayTitle;
 
     /// <summary>Program version of the launcher and client update tooling.</summary>
-    public const string ProgramVersion = "v1.0.7";
+    public static string ProgramVersion { get; } = $"v{Version}";
 
     /// <summary>HTTP User-Agent string sent by the launcher and CLI.</summary>
-    public const string UserAgent = "BLRC-Launcher/v1.0.7";
+    public static string UserAgent { get; } = $"BLRC-Launcher/{ProgramVersion}";
 
     /// <summary>Normalized forward-slash path to stock v1.40 <c>BLR.exe</c> relative to <c>Live/</c>.</summary>
     public const string StockExeRelativePath = "Binaries/Win32/BLR.exe";

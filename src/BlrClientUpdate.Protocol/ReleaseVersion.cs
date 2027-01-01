@@ -12,6 +12,8 @@ namespace BlrClientUpdate.Protocol;
 /// positive integer with no leading zeros. Existing <c>v140-build-v1.0.N</c>
 /// labels remain valid. Order is major, then minor, then patch, so
 /// <c>v140-build-v1.1.1</c> is newer than <c>v140-build-v1.0.38</c>.
+/// A trailing <c>b</c> (<c>v140-build-v1.1.0b</c>) marks a release of the beta track. The live launcher v1.0.7 rejects
+/// that form and the beta launcher rejects every other one, so a release on the wrong track is never installed.
 /// </summary>
 [JsonConverter(typeof(ReleaseVersionJsonConverter))]
 public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, IComparable, IEquatable<ReleaseVersion>
@@ -20,14 +22,15 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
     public const string Prefix = "v140-build-v";
 
     /// <summary>Canonical regular expression specification for valid client release versions.</summary>
-    public const string Pattern = @"^v140-build-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$";
+    public const string Pattern = @"^v140-build-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)b?$";
 
-    private ReleaseVersion(string value, int major, int minor, int patch)
+    private ReleaseVersion(string value, int major, int minor, int patch, bool isBeta)
     {
         Value = value;
         Major = major;
         Minor = minor;
         Patch = patch;
+        IsBeta = isBeta;
     }
 
     /// <summary>Full canonical version string (e.g. <c>v140-build-v1.1.1</c>).</summary>
@@ -42,13 +45,16 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
     /// <summary>Patch component.</summary>
     public int Patch { get; }
 
+    /// <summary><see langword="true"/> for a release of the beta track (trailing <c>b</c>).</summary>
+    public bool IsBeta { get; }
+
     /// <summary>
     /// Patch component. Kept for callers that treated <c>v140-build-v1.0.N</c> as a single revision <c>N</c>.
     /// Ordering uses <see cref="Major"/>, <see cref="Minor"/>, and <see cref="Patch"/> together.
     /// </summary>
     public int Revision => Patch;
 
-    [GeneratedRegex(@"^v140-build-v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
+    [GeneratedRegex(@"^v140-build-v(?<major>0|[1-9][0-9]*)\.(?<minor>0|[1-9][0-9]*)\.(?<patch>0|[1-9][0-9]*)(?<beta>b?)\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex StrictVersionRegex();
 
     /// <summary>
@@ -96,7 +102,7 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
             return false;
         }
 
-        result = new ReleaseVersion(value, major, minor, patch);
+        result = new ReleaseVersion(value, major, minor, patch, match.Groups["beta"].Length > 0);
         return true;
     }
 
@@ -111,7 +117,7 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
         }
 
         throw new FormatException(
-            $"Invalid client release version '{value}'. Expected 'v140-build-vMAJOR.MINOR.PATCH' where each component is 0 or an integer without leading zeros.");
+            $"Invalid client release version '{value}'. Expected 'v140-build-vMAJOR.MINOR.PATCH' where each component is 0 or an integer without leading zeros, with a trailing 'b' for the beta track.");
     }
 
     /// <summary>
@@ -130,7 +136,7 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
     /// <summary>
     /// Creates a <see cref="ReleaseVersion"/> from major, minor, and patch components.
     /// </summary>
-    public static ReleaseVersion FromParts(int major, int minor, int patch)
+    public static ReleaseVersion FromParts(int major, int minor, int patch, bool isBeta = false)
     {
         if (major < 0)
         {
@@ -149,17 +155,17 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
 
         string value = string.Create(
             CultureInfo.InvariantCulture,
-            $"{Prefix}{major}.{minor}.{patch}");
-        return new ReleaseVersion(value, major, minor, patch);
+            $"{Prefix}{major}.{minor}.{patch}{(isBeta ? "b" : string.Empty)}");
+        return new ReleaseVersion(value, major, minor, patch, isBeta);
     }
 
     /// <summary>
-    /// Returns the next sequential version by incrementing the patch component.
+    /// Returns the next sequential version on the same track by incrementing the patch component.
     /// </summary>
-    public ReleaseVersion Next() => FromParts(Major, Minor, checked(Patch + 1));
+    public ReleaseVersion Next() => FromParts(Major, Minor, checked(Patch + 1), IsBeta);
 
     /// <summary>
-    /// Parses and compares two version strings by major, then minor, then patch.
+    /// Parses and compares two version strings by major, then minor, then patch. A beta comes before the same version without <c>b</c>.
     /// </summary>
     public static int Compare(string left, string right)
         => Parse(left).CompareTo(Parse(right));
@@ -178,7 +184,13 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
         }
 
         int minor = Minor.CompareTo(other.Minor);
-        return minor != 0 ? minor : Patch.CompareTo(other.Patch);
+        if (minor != 0)
+        {
+            return minor;
+        }
+
+        int patch = Patch.CompareTo(other.Patch);
+        return patch != 0 ? patch : other.IsBeta.CompareTo(IsBeta);
     }
 
     int IComparable.CompareTo(object? obj)
@@ -197,13 +209,13 @@ public sealed partial class ReleaseVersion : IComparable<ReleaseVersion>, ICompa
     }
 
     public bool Equals(ReleaseVersion? other)
-        => other is not null && Major == other.Major && Minor == other.Minor && Patch == other.Patch;
+        => other is not null && Major == other.Major && Minor == other.Minor && Patch == other.Patch && IsBeta == other.IsBeta;
 
     public override bool Equals(object? obj)
         => obj is ReleaseVersion other && Equals(other);
 
     public override int GetHashCode()
-        => HashCode.Combine(Major, Minor, Patch);
+        => HashCode.Combine(Major, Minor, Patch, IsBeta);
 
     public override string ToString()
         => Value;
