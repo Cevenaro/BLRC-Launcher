@@ -7,6 +7,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BlrClientUpdate.Protocol;
 
 namespace BlrClientUpdate.Launcher;
@@ -20,8 +21,10 @@ public sealed record CommunityMember(string Name, bool Linked);
 
 /// <param name="Game">The game version that the mod is for, such as <c>1.40</c>.</param>
 /// <param name="Page">Path of the mod's page on the site.</param>
+/// <param name="ModId">The id of the mod on the list of the game server, or null before it is released there.</param>
 public sealed record CommunityMod(
-    string Title, string Summary, string Category, string Game, string Author, string Version, long Size, string Page);
+    string Title, string Summary, string Category, string Game, string Author, string Version, long Size, string Page,
+    [property: JsonPropertyName("mod_id")] string? ModId = null);
 
 /// <summary>
 /// The community site: login through the player's browser, the mods list, and the pass that lets the game log in by itself.

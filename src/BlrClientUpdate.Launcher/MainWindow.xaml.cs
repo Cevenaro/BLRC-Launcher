@@ -1038,7 +1038,7 @@ public partial class MainWindow : Window
         _ = ProbeSelectedServerAsync();
     }
 
-    private ModService CreateModService(string serverHost) => new(_settings.Install, serverHost, _settings.EffectivePublisherKey);
+    private ModService CreateModService(string serverHost) => new(_settings.Install, serverHost, _settings.EffectiveMapKeys);
 
     private async Task MoveKnownMapsAsync(ModService mods)
     {

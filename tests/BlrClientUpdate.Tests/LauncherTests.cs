@@ -170,6 +170,8 @@ public sealed class LauncherTests : IDisposable
         Assert.Equal("http://127.0.0.1:5120", overridden.UpdateUrl);
         Assert.Equal(customKey.PublicKey, overridden.PublisherKey);
         Assert.Equal(customKey.PublicKey, overridden.EffectivePublisherKey);
+        Assert.DoesNotContain(overridden.EffectivePublisherKey, overridden.EffectiveMapKeys);
+        Assert.DoesNotContain(LauncherSettingsService.DefaultPublisherPublicKey, LauncherSettingsService.DefaultMapPublicKeys);
 
         // 3. Explicit empty URL persists for offline-only play, while empty PublisherKey reverts to default
         overridden.UpdateUrl = "";

@@ -102,6 +102,7 @@ public sealed class ParsedCommandLine
         "--enforce-ini",
         "--no-auto-ini",
         "--no-activate",
+        "--check",
         "--help",
         "-h",
         "-?"
@@ -119,6 +120,7 @@ public sealed class ParsedCommandLine
         "--notes",
         "--home",
         "--folder",
+        "--zip",
         "--id",
         "--name",
         "--author",

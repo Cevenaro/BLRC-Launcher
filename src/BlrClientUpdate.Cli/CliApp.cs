@@ -79,30 +79,35 @@ public static class CliApp
                 _ => throw new CliUsageException($"Unknown command '{parsed.Command}'. Run with '--help' for usage.")
             };
         }
-        catch (CliUsageException ex)
+        catch (MapRefusedException ex)
         {
             await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
             return 1;
+        }
+        catch (CliUsageException ex)
+        {
+            await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
+            return Failed(args);
         }
         catch (PublisherApiException ex)
         {
             await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
-            return 1;
+            return Failed(args);
         }
         catch (ManifestVerificationException ex)
         {
             await stderr.WriteLineAsync($"Verification error: {ex.Message}").ConfigureAwait(false);
-            return 1;
+            return Failed(args);
         }
         catch (StockExeException ex)
         {
             await stderr.WriteLineAsync($"Stock BLR.exe error: {ex.Message}").ConfigureAwait(false);
-            return 1;
+            return Failed(args);
         }
-        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException or HttpRequestException)
+        catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException or UnauthorizedAccessException or HttpRequestException)
         {
             await stderr.WriteLineAsync($"Error: {ex.Message}").ConfigureAwait(false);
-            return 1;
+            return Failed(args);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -110,6 +115,11 @@ public static class CliApp
             return 130;
         }
     }
+
+    /// <summary>A map that breaks the rules. Everything else that goes wrong in <c>mod-push</c> can work the next time.</summary>
+    private sealed class MapRefusedException(string message) : Exception(message);
+
+    private static int Failed(IReadOnlyList<string> args) => args.Contains("mod-push") ? 2 : 1;
 
     private static async Task<int> ExecuteKeygenAsync(
         ParsedCommandLine cmd,
@@ -401,28 +411,75 @@ public static class CliApp
         Func<string, string?> env,
         CancellationToken ct)
     {
-        const string Usage = "Usage: mod-push --folder <baked map folder> --id <id> --name <name> --version <version> --author <player name> " +
-                             "[--description \"...\"] [--out <file>] [--key <path>]";
-        cmd.EnsureAllowedOptions("mod-push", ["--folder", "--id", "--name", "--version", "--author", "--description", "--out", "--key"]);
+        const string Usage = "Usage: mod-push (--folder <baked map folder> | --zip <file>) --id <id> --name <name> --version <version> --author <player name> " +
+                             "[--description \"...\"] (--check | --key <map key file> [--out <file>])";
+        cmd.EnsureAllowedOptions("mod-push", ["--folder", "--zip", "--id", "--name", "--version", "--author", "--description", "--check", "--out", "--key"]);
+        bool checkOnly = cmd.HasFlag("--check");
+        string? folder = cmd.GetOption("--folder"), zip = cmd.GetOption("--zip");
+        if (folder is null == zip is null)
+        {
+            throw new CliUsageException(Usage);
+        }
 
-        PublisherKeyFile key = Ed25519Signing.LoadKeyFile(
-            OperatorConfigStore.ResolveKeyFilePath(cmd.GetOption("--key"), cmd.GetOption("--home"), env));
+        string unpacked = Path.Combine(Path.GetTempPath(), $"blr-map-zip-{Guid.NewGuid():N}");
+        try
+        {
+            ModPackage package;
+            try
+            {
+                if (zip is not null)
+                {
+                    await ModPackage.UnpackAsync(zip, unpacked, ct).ConfigureAwait(false);
+                }
+
+                package = await ModPackage.ReadAsync(
+                        folder ?? unpacked,
+                        cmd.GetRequiredOption("--id", Usage),
+                        cmd.GetRequiredOption("--name", Usage),
+                        cmd.GetRequiredOption("--version", Usage),
+                        cmd.GetRequiredOption("--author", Usage),
+                        cmd.GetOption("--description") ?? string.Empty,
+                        ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ManifestVerificationException or InvalidDataException)
+            {
+                throw new MapRefusedException(ex.Message);
+            }
+
+            if (checkOnly)
+            {
+                await stdout.WriteLineAsync($"OK: {package.Mod.Name} {package.Mod.Version}, {PublisherClient.FormatByteSize(package.Mod.Size)}").ConfigureAwait(false);
+                return 0;
+            }
+
+            return await SignAndUploadAsync(cmd, package, stdout, injectedHttpClient, env, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (Directory.Exists(unpacked))
+            {
+                Directory.Delete(unpacked, recursive: true);
+            }
+        }
+    }
+
+    private static async Task<int> SignAndUploadAsync(
+        ParsedCommandLine cmd,
+        ModPackage package,
+        TextWriter stdout,
+        HttpClient? injectedHttpClient,
+        Func<string, string?> env,
+        CancellationToken ct)
+    {
         string FromEnvironment(string name) => env(name) is { Length: > 0 } value
             ? value
-            : throw new CliUsageException($"Set {name}. The help lists the three R2 variables.");
+            : throw new CliUsageException($"Set {name}. The help lists the variables of mod-push.");
 
+        // Never the key of the game updates by default: nobody accepts a map that it signed.
+        PublisherKeyFile key = Ed25519Signing.LoadKeyFile(cmd.GetOption("--key") ?? FromEnvironment("BLR_CU_MAP_KEY_PATH"));
         using OwnedHttpClientScope scope = CreateHttpClientScope(injectedHttpClient);
         var r2 = new R2Client(scope.Client, FromEnvironment("BLR_CU_R2_URL"), FromEnvironment("BLR_CU_R2_KEY_ID"), FromEnvironment("BLR_CU_R2_SECRET"));
-
-        ModPackage package = await ModPackage.ReadAsync(
-                cmd.GetRequiredOption("--folder", Usage),
-                cmd.GetRequiredOption("--id", Usage),
-                cmd.GetRequiredOption("--name", Usage),
-                cmd.GetRequiredOption("--version", Usage),
-                cmd.GetRequiredOption("--author", Usage),
-                cmd.GetOption("--description") ?? string.Empty,
-                ct)
-            .ConfigureAwait(false);
         SignedMod signed = SignedMod.Create(package.Mod, key);
 
         foreach (ModPackageFile file in package.Files)
@@ -623,7 +680,7 @@ public static class CliApp
               blr-cu scan --live <patches-live-dir> [--blr-ini <path>] [--enforce-ini] [--no-auto-ini]
               blr-cu build-envelope --live <patches-live-dir> --version <v140-build-vMAJOR.MINOR.PATCH> --out <envelope.json> [--notes "..."] [--key <path>] [--enforce-ini]
               blr-cu push --live <patches-live-dir> [--version <v140-build-vMAJOR.MINOR.PATCH>] [--notes "..."] [--server <url-or-name>] [--token <token>] [--key <path>] [--no-activate] [--enforce-ini]
-              blr-cu mod-push --folder <baked map folder> --id <id> --name <name> --version <version> --author <player name> [--description "..."] [--out <file>] [--key <path>]
+              blr-cu mod-push (--folder <baked map folder> | --zip <file>) --id <id> --name <name> --version <version> --author <player name> [--description "..."] (--check | --key <map key file> [--out <file>])
               blr-cu status [--server <url-or-name>] [--token <token>]
               blr-cu activate <v140-build-vMAJOR.MINOR.PATCH> [--server <url-or-name>] [--token <token>]
 
@@ -632,6 +689,7 @@ public static class CliApp
               BLR_CU_KEY_PATH  Default Ed25519 publisher key file (default: <Home>/publisher-key.json)
               BLR_CU_TOKEN     Admin API bearer token override
               BLR_CU_SERVER    Admin API server URL or saved profile override
+              BLR_CU_MAP_KEY_PATH  mod-push: key file that signs maps. It is not the publisher key
               BLR_CU_R2_URL    mod-push: https://<account id>.r2.cloudflarestorage.com/<bucket>
               BLR_CU_R2_KEY_ID, BLR_CU_R2_SECRET  mod-push: R2 API token with write access to the bucket
             """;

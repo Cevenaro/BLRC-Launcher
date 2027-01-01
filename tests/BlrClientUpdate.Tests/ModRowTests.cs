@@ -51,6 +51,17 @@ public sealed class ModRowTests
     }
 
     [Fact]
+    public void A_released_website_mod_is_matched_by_its_id()
+    {
+        CommunityMod renamed = OnSite("Canyon Remastered") with { ModId = "canyon" };
+        ModRow row = Assert.Single(ModRow.Build([renamed], [Listed("canyon", "Canyon")], []));
+        Assert.Equal(("Canyon", "/mods/Canyon Remastered", true), (row.Name, row.Page, row.CanAct));
+
+        CommunityMod namesake = OnSite("Canyon") with { ModId = "other-canyon" };
+        Assert.Equal(2, ModRow.Build([namesake], [Listed("canyon", "Canyon")], []).Count);
+    }
+
+    [Fact]
     public void A_mod_that_the_selected_server_does_not_list_is_still_one_row()
     {
         ModRow row = Assert.Single(ModRow.Build(

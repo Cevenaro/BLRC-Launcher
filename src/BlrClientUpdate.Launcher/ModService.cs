@@ -26,7 +26,7 @@ public sealed record InstalledMod(string Id, ModDescriptor? Mod, ModState State,
 
 /// <summary>
 /// The map mods of one installation: the whitelist of the main server and the folder <c>Mods</c> beside the game
-/// (<c>Mods\&lt;id&gt;\mod.json</c> and <c>Mods\&lt;id&gt;\files</c>). Every file list must have a signature of the pinned key.
+/// (<c>Mods\&lt;id&gt;\mod.json</c> and <c>Mods\&lt;id&gt;\files</c>). Every file list must have a signature of a map key.
 /// Only a custom map has no signature: its id is the hash of its file list.
 /// </summary>
 public sealed class ModService
@@ -34,7 +34,6 @@ public sealed class ModService
     private const string DescriptorFile = "mod.json";
     private const string OfficialMapFolder = "Maps302";
     private const int MaxListBytes = 8 * 1024 * 1024;
-    private const long MaxCustomMapBytes = 2L * 1024 * 1024 * 1024;
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(8) })
     {
@@ -42,17 +41,17 @@ public sealed class ModService
     };
 
     private readonly Uri _listUri;
-    private readonly string _publicKey;
+    private readonly IReadOnlyCollection<string> _publicKeys;
     private readonly string _root;
     private readonly string _mapFolders;
     private readonly string _gamePackages;
     private Uri? _filesUri;
 
-    public ModService(string installRoot, string serverHost, string publicKey)
+    public ModService(string installRoot, string serverHost, IReadOnlyCollection<string> publicKeys)
     {
         Uri helper = HelperSessionClient.BuildHelperWebSocketUri(serverHost);
         _listUri = new UriBuilder(helper) { Scheme = helper.Scheme == "wss" ? "https" : "http", Path = "/mods" }.Uri;
-        _publicKey = publicKey;
+        _publicKeys = publicKeys;
         _root = Path.Combine(installRoot, "Mods");
         _mapFolders = Path.Combine(installRoot, "FoxGame", "DLC", "PCConsole");
         _gamePackages = Path.Combine(installRoot, "FoxGame", "CookedPCConsole");
@@ -60,7 +59,7 @@ public sealed class ModService
 
     public IReadOnlyList<ListedMod> Listed { get; private set; } = [];
 
-    /// <summary>Reads the whitelist. A mod without a valid signature of the pinned key is left out.</summary>
+    /// <summary>Reads the whitelist. A mod without a valid signature of a map key is left out.</summary>
     public async Task RefreshAsync(CancellationToken ct = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -130,10 +129,18 @@ public sealed class ModService
     private async Task<ModPackage> ReadCustomMapAsync(string folder, CancellationToken ct)
     {
         ModPackage package = await ModPackage.ReadAsync(folder, null, null, "0", "unknown", string.Empty, ct).ConfigureAwait(false);
+        RequireOwnFileNames(package.Mod);
+        return package;
+    }
+
+    /// <summary>Only a player's PC has the files of the game, so the publishing tool cannot check this.</summary>
+    private void RequireOwnFileNames(ModDescriptor mod)
+    {
         HashSet<string> game = GameFiles();
-        return package.Mod.Files.FirstOrDefault(f => f.Path != ModRules.MapInfoFile && game.Contains(f.Path)) is { } replaced
-            ? throw new ManifestVerificationException($"{replaced.Path} has the name of a game file.")
-            : package;
+        if (mod.Files.FirstOrDefault(f => f.Path != ModRules.MapInfoFile && game.Contains(f.Path)) is { } replaced)
+        {
+            throw new ManifestVerificationException($"{replaced.Path} has the name of a game file.");
+        }
     }
 
     /// <summary>
@@ -150,7 +157,7 @@ public sealed class ModService
             bool zip = path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
             if (zip)
             {
-                await UnpackMapAsync(path, unpacked, ct).ConfigureAwait(false);
+                await ModPackage.UnpackAsync(path, unpacked, ct).ConfigureAwait(false);
             }
 
             ModPackage package = await ReadCustomMapAsync(zip ? unpacked : Path.GetDirectoryName(path)!, ct).ConfigureAwait(false);
@@ -190,44 +197,6 @@ public sealed class ModService
         finally
         {
             DeleteFolder(staging);
-        }
-    }
-
-    /// <summary>Unpacks only the map files that are in the folder of <c>FoxMapInfo.ini</c>.</summary>
-    private static async Task UnpackMapAsync(string path, string folder, CancellationToken ct)
-    {
-        using ZipArchive zip = ZipFile.OpenRead(path);
-        ZipArchiveEntry[] lists = [.. zip.Entries.Where(static e => e.Name.Equals(ModRules.MapInfoFile, StringComparison.OrdinalIgnoreCase))];
-        if (lists.Length != 1)
-        {
-            throw new InvalidDataException(lists.Length == 0
-                ? $"This .zip file has no {ModRules.MapInfoFile}. Select the file of a baked map."
-                : $"This .zip file has more than one map. Unpack the file, then select the {ModRules.MapInfoFile} of one map.");
-        }
-
-        string parent = lists[0].FullName[..^lists[0].Name.Length];
-        Directory.CreateDirectory(folder);
-        byte[] buffer = new byte[1 << 20];
-        long left = MaxCustomMapBytes;
-        foreach (ZipArchiveEntry entry in zip.Entries.Where(e => e.FullName == parent + e.Name && Path.GetExtension(e.Name).ToLowerInvariant() is ".upk" or ".tfc" or ".ini"))
-        {
-            if (!ModRules.IsMapFile(entry.Name))
-            {
-                throw new InvalidDataException($"The file name '{entry.Name}' is not allowed.");
-            }
-
-            await using Stream source = entry.Open();
-            await using var output = new FileStream(Path.Combine(folder, entry.Name), FileMode.CreateNew);
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                if ((left -= read) < 0)
-                {
-                    throw new InvalidDataException("The map is larger than 2 GB.");
-                }
-
-                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
         }
     }
 
@@ -303,6 +272,7 @@ public sealed class ModService
     public async Task InstallAsync(string id, IProgress<double>? progress = null, CancellationToken ct = default)
     {
         ListedMod listed = Listed.FirstOrDefault(m => m.Mod.Id == id && m.Approved) ?? throw new InvalidDataException("This mod is not on the whitelist.");
+        RequireOwnFileNames(listed.Mod);
         string staging = Path.Combine(_root, ".download", id);
         DeleteFolder(staging);
         Directory.CreateDirectory(Path.Combine(staging, "files"));
@@ -526,7 +496,7 @@ public sealed class ModService
     {
         try
         {
-            return signed.Verify([_publicKey]);
+            return signed.Verify(_publicKeys);
         }
         catch (ManifestVerificationException)
         {

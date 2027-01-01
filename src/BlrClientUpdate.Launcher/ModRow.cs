@@ -20,8 +20,7 @@ public sealed record ModRow(
     public bool HasPage => Page.Length > 0;
 
     /// <summary>
-    /// The mods of the game server, then what else is installed, then mods that only the site has. The site and the server
-    /// don't share an id yet, so a mod gets its page by name.
+    /// The mods of the game server, then what else is installed, then mods that only the site has.
     /// </summary>
     /// <param name="listLoaded">False when the list of the game server could not be read.</param>
     public static IReadOnlyList<ModRow> Build(
@@ -32,7 +31,7 @@ public sealed record ModRow(
         foreach (ModDescriptor mod in listed.Where(static m => m.Approved).Select(static m => m.Mod).OrderBy(static m => m.Name, StringComparer.OrdinalIgnoreCase))
         {
             InstalledMod? here = installed.FirstOrDefault(i => i.Id == mod.Id);
-            ModRow row = Describe(mod, site.FirstOrDefault(s => SameName(s, mod)));
+            ModRow row = Describe(mod, site.FirstOrDefault(s => IsSame(s, mod)));
             rows.Add(here switch
             {
                 null => row with { State = "Not installed", Colour = Muted },
@@ -44,7 +43,7 @@ public sealed record ModRow(
         foreach (InstalledMod other in installed.Where(i => rows.All(r => r.Id.Length == 0 || r.Id != i.Id)))
         {
             ModRow row = other.Mod is { } mod
-                ? Describe(mod, other.Folder is null && !ModRules.IsCustom(other.Id) ? site.FirstOrDefault(s => SameName(s, mod)) : null)
+                ? Describe(mod, other.Folder is null && !ModRules.IsCustom(other.Id) ? site.FirstOrDefault(s => IsSame(s, mod)) : null)
                 : new ModRow(other.Id, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
             rows.Add(row with
             {
@@ -68,8 +67,10 @@ public sealed record ModRow(
         return rows;
     }
 
-    private static bool SameName(CommunityMod site, ModDescriptor mod) =>
-        string.Equals(site.Title.Trim(), mod.Name.Trim(), StringComparison.OrdinalIgnoreCase);
+    /// <summary>The site gives the id of a released mod. Without an id, the names must match.</summary>
+    private static bool IsSame(CommunityMod site, ModDescriptor mod) => site.ModId is { Length: > 0 } id
+        ? id == mod.Id
+        : string.Equals(site.Title.Trim(), mod.Name.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private static ModRow Describe(ModDescriptor mod, CommunityMod? site)
     {
