@@ -59,6 +59,8 @@ public partial class NodeView : UserControl
     private bool _downloading;
     private bool _changing;
     private bool _polling;
+    private bool _copyingMaps;
+    private string _mapsProblem = string.Empty;
     private bool _ownerMade;
     private bool _loginOnly;     // the node keeps its settings, only the owner is new
     private bool _onboardingDone;
@@ -189,6 +191,10 @@ public partial class NodeView : UserControl
                 _state = state;
                 _health = health;
                 ShowPage();
+                if (state != NodeServiceState.NotInstalled)
+                {
+                    _ = CopyMapsAsync(_node.FindUntriedMaps(_getLiveRoot()));
+                }
             }
         }
         catch (OperationCanceledException)
@@ -260,7 +266,8 @@ public partial class NodeView : UserControl
         StartStopButton.Content = _state == NodeServiceState.Stopped ? "Start" : "Stop";
         StartStopButton.IsEnabled = !_changing && _state is NodeServiceState.Running or NodeServiceState.Stopped;
         RestartButton.IsEnabled = !_changing && running;
-        UninstallButton.IsEnabled = ResetLoginButton.IsEnabled = ClearSettingsButton.IsEnabled = !_changing;
+        ResetLoginButton.IsEnabled = ClearSettingsButton.IsEnabled = !_changing;
+        UninstallButton.IsEnabled = !_changing && !_copyingMaps;
 
         bool update = _package is not null && _node.InstalledVersion is { } installed && _package.Version > installed;
         UpdateNodeButton.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
@@ -270,10 +277,15 @@ public partial class NodeView : UserControl
         ShowReach();
 
         IReadOnlyList<NodeMap> maps = _node.FindNewMaps(_getLiveRoot());
-        NewMapsPanel.Visibility = maps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (maps.Count > 0)
+        bool showMaps = maps.Count > 0 && (_copyingMaps || _mapsProblem.Length > 0);
+        NewMapsPanel.Visibility = showMaps ? Visibility.Visible : Visibility.Collapsed;
+        if (showMaps)
         {
-            NewMapsText.Text = $"{(maps.Count == 1 ? "This map pack is" : "These map packs are")} in your game, but the node does not have the same version: {string.Join(", ", maps.Select(static m => m.Name))}.";
+            string names = string.Join(", ", maps.Select(static m => m.Name));
+            NewMapsText.Text = _copyingMaps
+                ? $"Copying to the node: {names}..."
+                : $"{(maps.Count == 1 ? "This map is" : "These maps are")} in your game, but could not be copied to the node: {names}. {_mapsProblem} If a server uses an older version of it, stop the node first.";
+            CopyMapsButton.Visibility = _copyingMaps ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 
@@ -637,12 +649,36 @@ public partial class NodeView : UserControl
     private async void OnStartStopClick(object sender, RoutedEventArgs e) =>
         await ChangeAsync(_state == NodeServiceState.Stopped ? NodeInstallation.StartAsync : NodeInstallation.StopAsync);
 
-    private async void OnCopyMapsClick(object sender, RoutedEventArgs e)
+    private async void OnCopyMapsClick(object sender, RoutedEventArgs e) => await CopyMapsAsync(_node.FindNewMaps(_getLiveRoot()));
+
+    /// <summary>The maps that the player installed also belong on the node, whose browser app then lists them.</summary>
+    private async Task CopyMapsAsync(IReadOnlyList<NodeMap> maps)
     {
-        string live = _getLiveRoot();
-        CopyMapsButton.IsEnabled = false;
-        await ChangeAsync(() => _node.CopyMapsAsync(_node.FindNewMaps(live), _closed));
-        CopyMapsButton.IsEnabled = true;
+        if (_copyingMaps || maps.Count == 0)
+        {
+            return;
+        }
+
+        _copyingMaps = true;
+        ShowPage();
+        try
+        {
+            string problem = await _node.TryCopyMapsAsync(maps, _closed);
+            if (problem.Length > 0)
+            {
+                _mapsProblem = problem;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;     // the launcher is closing
+        }
+        finally
+        {
+            _copyingMaps = false;
+        }
+
+        ShowPage();
     }
 
     private async Task ChangeAsync(Func<Task> change)

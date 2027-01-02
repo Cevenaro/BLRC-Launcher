@@ -296,7 +296,7 @@
                             <Border Style="{StaticResource Rule}">
                                 <StackPanel>
                                     <TextBlock x:Name="NewMapsText" Style="{StaticResource BodyText}" />
-                                    <Button x:Name="CopyMapsButton" Content="Copy to the node" Style="{StaticResource DarkButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnCopyMapsClick" />
+                                    <Button x:Name="CopyMapsButton" Content="Try again" Style="{StaticResource DarkButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnCopyMapsClick" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -335,7 +335,7 @@
                         </Border>
                         <TextBlock Text="Maps, servers and settings" Style="{StaticResource SubHeading}" Margin="0,16,0,8" />
                         <Border Style="{StaticResource Rule}">
-                            <TextBlock Text="Change these in the node's browser app. New maps in its map folder show up there by themselves." Style="{StaticResource BodyText}" />
+                            <TextBlock Text="Change these in the node's browser app. Maps that you install in the Mods tab are copied to the node and show up there by themselves." Style="{StaticResource BodyText}" />
                         </Border>
                     </StackPanel>
                 </Grid>
