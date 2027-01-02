@@ -408,7 +408,7 @@ public sealed class P2pTests : IDisposable
     public async Task NodePings_ShowTheWayToTheNodeAndNeverTouchTheGame()
     {
         // A slow line in front of the node: 150 ms each way.
-        using var line = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var line = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
         int linePort = ((IPEndPoint)line.Client.LocalEndPoint!).Port;
         var nodeAddress = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
         IPEndPoint? launcher = null;
@@ -433,8 +433,9 @@ public sealed class P2pTests : IDisposable
         using var agent = new JuiceAgent(
             onCandidate: sdp =>
             {
-                nodeAddress.TrySetResult(IcePing.ParseCandidate(sdp)!);
-                pings!.HandleSignal(7, "candidate", $"a=candidate:1 1 UDP 2114977791 127.0.0.1 {linePort} typ host");
+                IPEndPoint node = IcePing.ParseCandidate(sdp)!;
+                nodeAddress.TrySetResult(node);
+                pings!.HandleSignal(7, "candidate", $"a=candidate:1 1 UDP 2114977791 {node.Address} {linePort} typ host");
             },
             onReceived: _ => Interlocked.Increment(ref gamePackets));
         pings = new NodePings(
