@@ -333,6 +333,7 @@ public sealed class LauncherSettingsService
         settings.Install = clean.Install;
         settings.UpdateUrl = clean.UpdateUrl;
         settings.PublisherKey = clean.PublisherKey;
+        settings.MapKey = clean.MapKey;
         settings.InstalledRelease = clean.InstalledRelease;
         settings.Args = clean.Args;
         settings.Selected = clean.Selected;
@@ -422,6 +423,7 @@ public sealed class LauncherSettingsService
             Install = (source.Install ?? string.Empty).Trim(),
             UpdateUrl = normalizedUrl,
             PublisherKey = (source.PublisherKey ?? string.Empty).Trim(),
+            MapKey = (source.MapKey ?? string.Empty).Trim(),
             InstalledRelease = (source.InstalledRelease ?? string.Empty).Trim(),
             Args = normalizedArgs,
             Selected = selected,
