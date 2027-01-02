@@ -110,6 +110,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
     private readonly ConcurrentDictionary<(int MatchId, int PeerId), IceUdpPipe> _pipes = new();
     private readonly ConcurrentDictionary<int, ListedMatch> _listedMatches = new();
     private readonly ConcurrentDictionary<int, double> _rttByMatch = new();
+    private readonly NodePings _nodePings;
     private readonly ConcurrentDictionary<int, HashSet<int>> _hostedPlayers = new();
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _autoStopTimers = new();
 
@@ -163,6 +164,10 @@ public sealed class HelperSessionClient : IAsyncDisposable
         _hostFactory = hostFactory;
         _stunProber = stunProber ?? ((h, p, ct) => StunClient.ProbeRttAsync(h, p, TimeSpan.FromSeconds(1), ct));
         _log = log;
+        _nodePings = new NodePings(
+            () => _turn,
+            SendIceSignalAsync,
+            id => _pipes.TryGetValue((id, 0), out IceUdpPipe? pipe) && pipe.InUse);
     }
 
     public event Action<HelperStatusSnapshot>? StatusChanged;
@@ -1202,16 +1207,17 @@ public sealed class HelperSessionClient : IAsyncDisposable
             int pingPort = GetInt(row, "ping_port");
             string host = GetString(row, "host");
 
-            _listedMatches[id] = new ListedMatch(id, ownerId, host, port, pingPort);
+            _listedMatches[id] = new ListedMatch(id, ownerId, host, port, pingPort, GetString(row, "owner_name"));
             _rttByMatch.TryAdd(id, _rttByMatch.GetValueOrDefault(0, 5.0));
 
+            // An address is used again for another match later, so the match is looked up at each ping.
             if (pingPort > 0)
             {
-                _pingResponder.EnsureListening("127.0.0.1", pingPort, () => _rttByMatch.GetValueOrDefault(id, 5.0));
+                _pingResponder.EnsureListening("127.0.0.1", pingPort, () => PingAt(m => m.PingPort == pingPort));
             }
             if (host.StartsWith("240.0.0.", StringComparison.Ordinal))
             {
-                _pingResponder.EnsureListening(host, 8999, () => _rttByMatch.GetValueOrDefault(id, 5.0));
+                _pingResponder.EnsureListening(host, 8999, () => PingAt(m => m.Host == host));
             }
 
             if (ownerId == _userId || port <= 0)
@@ -1227,7 +1233,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
                     0,
                     () => _turn,
                     SendIceSignalAsync,
-                    (mid, rtt) => _rttByMatch[mid] = rtt);
+                    () => _nodePings.StopAsync(id));
                 try
                 {
                     pipe.StartJoiner(port);
@@ -1258,6 +1264,17 @@ public sealed class HelperSessionClient : IAsyncDisposable
                 _listedMatches.TryRemove(id, out _);
             }
         }
+
+        _nodePings.Update(_listedMatches.Values.Where(static m => m.IsNode).Select(static m => (m.Id, m.OwnerName)));
+    }
+
+    /// <summary>What the in-game server list shows for the match at one address, or <see langword="null"/>.</summary>
+    private double? PingAt(Func<ListedMatch, bool> isHere)
+    {
+        ListedMatch? match = _listedMatches.Values.FirstOrDefault(isHere);
+        return match is null ? null
+            : match.IsNode ? _nodePings.Get(match.OwnerName)
+            : _rttByMatch.GetValueOrDefault(match.Id, 5.0);
     }
 
     private async Task HandleIceSignalAsync(string kind, JsonElement msg)
@@ -1266,8 +1283,8 @@ public sealed class HelperSessionClient : IAsyncDisposable
         int peer = GetInt(msg, "peer");
         string sdp = GetString(msg, "sdp");
 
-        bool isOwner = _ownedMatches.ContainsKey(matchId) ||
-                       (_listedMatches.TryGetValue(matchId, out ListedMatch? listed) && listed.OwnerId == _userId);
+        _listedMatches.TryGetValue(matchId, out ListedMatch? listed);
+        bool isOwner = _ownedMatches.ContainsKey(matchId) || (listed is not null && listed.OwnerId == _userId);
 
         if (isOwner)
         {
@@ -1283,8 +1300,7 @@ public sealed class HelperSessionClient : IAsyncDisposable
                     matchId,
                     peer,
                     () => _turn,
-                    SendIceSignalAsync,
-                    (mid, rtt) => _rttByMatch[mid] = rtt);
+                    SendIceSignalAsync);
                 if (_pipes.TryAdd(key, pipe))
                 {
                     await pipe.StartHostAsync(hosted.Port).ConfigureAwait(false);
@@ -1303,9 +1319,15 @@ public sealed class HelperSessionClient : IAsyncDisposable
             return;
         }
 
+        if (_nodePings.HandleSignal(matchId, kind, sdp))
+        {
+            return;
+        }
+
         if (_pipes.TryGetValue((matchId, 0), out IceUdpPipe? joinerPipe))
         {
-            if (!joinerPipe.HasAgent && kind == "ice")
+            // A node only answers. An answer without an offer belongs to a ping that ran out of time.
+            if (!joinerPipe.HasAgent && kind == "ice" && listed is not { IsNode: true })
             {
                 await joinerPipe.OpenAgentAsync().ConfigureAwait(false);
             }
@@ -1734,5 +1756,9 @@ public sealed class HelperSessionClient : IAsyncDisposable
         _sendLock.Dispose();
     }
 
-    private sealed record ListedMatch(int Id, int OwnerId, string Host, int Port, int PingPort);
+    private sealed record ListedMatch(int Id, int OwnerId, string Host, int Port, int PingPort, string OwnerName)
+    {
+        /// <summary>A Community Node with NAT traversal, not a match that a player hosts.</summary>
+        public bool IsNode => OwnerId == 0;
+    }
 }

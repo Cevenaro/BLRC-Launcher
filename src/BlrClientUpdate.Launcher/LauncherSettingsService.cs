@@ -75,8 +75,13 @@ public sealed class LauncherSettings
     [JsonPropertyName("scope_fix_302")]
     public bool ScopeFix302 { get; set; } = LauncherSettingsService.DefaultScopeFix302;
 
-    [JsonPropertyName("scope_fix_scale")]
+    [JsonPropertyName("scope_size")]
     public double ScopeFixScale { get; set; } = LauncherSettingsService.DefaultScopeFixScale;
+
+    /// <summary>The scope size from a launcher with the old default. It is only read.</summary>
+    [JsonPropertyName("scope_fix_scale")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? OldScopeFixScale { get; set; }
 
     /// <summary>
     /// Returns the configured publisher public key override when non-empty, or the default pinned key.
@@ -140,8 +145,11 @@ public sealed class LauncherSettingsService
     /// <summary>Default for the Y-FOV scope fix option (<c>-scopefix</c>).</summary>
     public const bool DefaultScopeFix302 = false;
 
-    /// <summary>Default scale of the Y-FOV scope fix. 0.8 gives the scope size of 3.02.</summary>
-    public const double DefaultScopeFixScale = 0.8;
+    /// <summary>Default scale of the Y-FOV scope fix, the scope size of 3.02.</summary>
+    public const double DefaultScopeFixScale = 0.5;
+
+    /// <summary>Default scale up to 1.1.0-beta.1. It draws scopes smaller than 3.02, and is read as the new default.</summary>
+    private const double OldDefaultScopeFixScale = 0.8;
 
     public const double MinScopeFixScale = 0.3;
 
@@ -342,6 +350,7 @@ public sealed class LauncherSettingsService
         settings.AutoStopHostedServerOnLeave = clean.AutoStopHostedServerOnLeave;
         settings.ScopeFix302 = clean.ScopeFix302;
         settings.ScopeFixScale = clean.ScopeFixScale;
+        settings.OldScopeFixScale = null;
     }
 
     /// <summary>
@@ -418,6 +427,10 @@ public sealed class LauncherSettingsService
             selected = validServers[0].Name;
         }
 
+        double scopeFixScale = source.OldScopeFixScale is { } old && old != OldDefaultScopeFixScale
+            ? old
+            : source.ScopeFixScale;
+
         return new LauncherSettings
         {
             Install = (source.Install ?? string.Empty).Trim(),
@@ -431,7 +444,7 @@ public sealed class LauncherSettingsService
             Account = (source.Account ?? string.Empty).Trim(),
             AutoStopHostedServerOnLeave = source.AutoStopHostedServerOnLeave,
             ScopeFix302 = source.ScopeFix302,
-            ScopeFixScale = NormalizeScopeFixScale(source.ScopeFixScale)
+            ScopeFixScale = NormalizeScopeFixScale(scopeFixScale)
         };
     }
 

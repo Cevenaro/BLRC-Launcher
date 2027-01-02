@@ -405,6 +405,108 @@ public sealed class P2pTests : IDisposable
     }
 
     [Fact]
+    public async Task NodePings_ShowTheWayToTheNodeAndNeverTouchTheGame()
+    {
+        // A slow line in front of the node: 150 ms each way.
+        using var line = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
+        int linePort = ((IPEndPoint)line.Client.LocalEndPoint!).Port;
+        var nodeAddress = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        IPEndPoint? launcher = null;
+        _ = Task.Run(async () =>
+        {
+            IPEndPoint node = await nodeAddress.Task;
+            while (true)
+            {
+                UdpReceiveResult packet = await line.ReceiveAsync();
+                bool fromNode = packet.RemoteEndPoint.Port == node.Port;
+                launcher = fromNode ? launcher : packet.RemoteEndPoint;
+                if ((fromNode ? launcher : node) is { } to)
+                {
+                    _ = Task.Delay(150).ContinueWith(_ => line.SendAsync(packet.Buffer, packet.Buffer.Length, to), TaskScheduler.Default);
+                }
+            }
+        });
+
+        NodePings? pings = null;
+        bool inUse = false;
+        int offers = 0, gamePackets = 0;
+        using var agent = new JuiceAgent(
+            onCandidate: sdp =>
+            {
+                IPEndPoint node = IcePing.ParseCandidate(sdp)!;
+                nodeAddress.TrySetResult(node);
+                pings!.HandleSignal(7, "candidate", $"a=candidate:1 1 UDP 2114977791 {node.Address} {linePort} typ host");
+            },
+            onReceived: _ => Interlocked.Increment(ref gamePackets));
+        pings = new NodePings(
+            () => null,
+            (kind, match, peer, sdp) =>
+            {
+                Assert.Equal(7, match);
+                if (kind == "ice")
+                {
+                    Interlocked.Increment(ref offers);
+                    _ = Task.Run(() =>
+                    {
+                        agent.SetRemoteDescription(sdp!);
+                        pings!.HandleSignal(7, "ice", agent.GetLocalDescription());
+                        agent.Gather();
+                    });
+                }
+                return Task.CompletedTask;      // the node does not learn the direct way, past the slow line
+            },
+            _ => Volatile.Read(ref inUse));
+
+        Assert.Null(pings.Get("node"));
+        Assert.False(pings.HandleSignal(7, "ice", "a=ice-ufrag:nobody"));
+
+        Volatile.Write(ref inUse, true);
+        pings.Update([(7, "a player is on it")]);
+        await Task.Delay(300);
+        Assert.Equal(0, Volatile.Read(ref offers));
+        Volatile.Write(ref inUse, false);
+
+        pings.Update([(7, "node"), (8, "node")]);
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (pings.Get("node") is null && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.InRange(pings.Get("node") ?? 0, 290, 600);
+        Assert.Equal(1, offers);
+        Assert.Equal(0, gamePackets);
+
+        pings.Update([]);
+        Assert.Null(pings.Get("node"));
+    }
+
+    [Fact]
+    public async Task PingResponder_StaysSilentWhileThePingIsNotKnown()
+    {
+        int port;
+        using (var free = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        {
+            port = ((IPEndPoint)free.Client.LocalEndPoint!).Port;
+        }
+
+        double? ping = null;
+        using var responder = new PingResponder();
+        Assert.True(responder.EnsureListening("127.0.0.1", port, () => ping));
+        using var game = new UdpClient();
+        game.Connect("127.0.0.1", port);
+        byte[] request = PwWireCodec.Encode(PwMessageType.Hello, [1, 2, 3, 4]);
+        Task<UdpReceiveResult> answer = game.ReceiveAsync();
+
+        await game.SendAsync(request, request.Length);
+        await Assert.ThrowsAsync<TimeoutException>(() => answer.WaitAsync(TimeSpan.FromMilliseconds(300)));
+
+        ping = 20;
+        await game.SendAsync(request, request.Length);
+        Assert.Equal(PwWireCodec.Encode(PwMessageType.Hello, "T"), (await answer.WaitAsync(TimeSpan.FromSeconds(5))).Buffer);
+    }
+
+    [Fact]
     public async Task StunClient_ProbeRttAsync_RoundTripsValidStunBindingResponse()
     {
         using var responder = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
