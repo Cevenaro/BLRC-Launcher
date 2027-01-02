@@ -431,10 +431,10 @@
                                                 SmallChange="0.05"
                                                 LargeChange="0.1"
                                                 IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}"
-                                                ToolTip="0.5 uses the 3.02 formula. 0.8 gives the scope size of 3.02."
+                                                ToolTip="0.5 is the scope size of 3.02. A higher value draws smaller scopes."
                                                 ValueChanged="OnScopeFixScaleChanged" />
 
-                                        <!-- The star widths are the slider gaps 0.3-0.5, 0.5-0.8 and 0.8-1.2, inside half a thumb at each end. -->
+                                        <!-- The star widths are the slider gaps 0.3-0.5 and 0.5-1.2, inside half a thumb at each end. -->
                                         <Grid Grid.Row="1"
                                               Margin="6.5,0,6.5,0"
                                               IsEnabled="{Binding IsChecked, ElementName=ScopeFixCheckBox}">
@@ -450,9 +450,7 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="2*" />
                                                 <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="3*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="4*" />
+                                                <ColumnDefinition Width="7*" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="1"
                                                         Width="24"
@@ -467,24 +465,11 @@
                                                            FontFamily="Segoe UI"
                                                            FontSize="10" />
                                             </StackPanel>
-                                            <StackPanel Grid.Column="3"
-                                                        Width="24"
-                                                        Margin="-12,1,-12,0">
-                                                <Border Width="1"
-                                                        Height="4"
-                                                        HorizontalAlignment="Center"
-                                                        Background="{StaticResource TextMutedBrush}" />
-                                                <TextBlock Text="0.8"
-                                                           HorizontalAlignment="Center"
-                                                           Foreground="{StaticResource TextMutedBrush}"
-                                                           FontFamily="Segoe UI"
-                                                           FontSize="10" />
-                                            </StackPanel>
                                         </Grid>
                                     </Grid>
                                     <TextBlock x:Name="ScopeFixScaleText"
                                                Grid.Column="2"
-                                               Text="0.80"
+                                               Text="0.50"
                                                Foreground="{StaticResource TextLabelBrush}"
                                                FontFamily="Consolas"
                                                FontSize="12"
@@ -501,7 +486,7 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Grid>
-                                <TextBlock Text="Scopes as in 3.02. 0.5 uses the 3.02 formula, 0.8 gives the scope size of 3.02, a higher value draws smaller scopes. Off: stock 1.40 scopes, which get smaller at high FOV. Applies the next time you press PLAY."
+                                <TextBlock Text="Only for scopes with a zoomed view, such as the ACOG.3 and the sniper scopes. Holo and red dot sights and the FOV of the game don't change. 0.5 is the scope size of 3.02, a higher value draws smaller scopes. Off: stock 1.40 scopes, which get smaller at high FOV. Applies the next time you press PLAY."
                                            Style="{StaticResource HintText}"
                                            Margin="0,10,0,0" />
                             </StackPanel>
