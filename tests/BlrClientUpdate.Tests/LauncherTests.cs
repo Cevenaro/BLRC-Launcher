@@ -164,13 +164,16 @@ public sealed class LauncherTests : IDisposable
         var customKey = Ed25519Signing.GenerateKeyPair();
         fresh.UpdateUrl = "http://127.0.0.1:5120/";
         fresh.PublisherKey = customKey.PublicKey;
+        string mapKey = Ed25519Signing.GenerateKeyPair().PublicKey;
+        fresh.MapKey = mapKey;
         service.Save(fresh);
+        Assert.Equal(mapKey, fresh.MapKey);
 
         LauncherSettings overridden = service.Load();
         Assert.Equal("http://127.0.0.1:5120", overridden.UpdateUrl);
         Assert.Equal(customKey.PublicKey, overridden.PublisherKey);
         Assert.Equal(customKey.PublicKey, overridden.EffectivePublisherKey);
-        Assert.DoesNotContain(overridden.EffectivePublisherKey, overridden.EffectiveMapKeys);
+        Assert.Equal([mapKey], overridden.EffectiveMapKeys);
         Assert.DoesNotContain(LauncherSettingsService.DefaultPublisherPublicKey, LauncherSettingsService.DefaultMapPublicKeys);
 
         // 3. Explicit empty URL persists for offline-only play, while empty PublisherKey reverts to default
