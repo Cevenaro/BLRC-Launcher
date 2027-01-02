@@ -40,7 +40,10 @@ public static class StunClient
     }
 
     /// <summary>Returns this PC's address as the STUN server sees it, or <see langword="null"/>.</summary>
-    public static IPAddress? ReadMappedAddress(ReadOnlySpan<byte> response)
+    public static IPAddress? ReadMappedAddress(ReadOnlySpan<byte> response) => ReadMappedEndpoint(response)?.Address;
+
+    /// <summary>Returns this socket's address and port as the STUN server sees them, or <see langword="null"/>.</summary>
+    public static IPEndPoint? ReadMappedEndpoint(ReadOnlySpan<byte> response)
     {
         const ushort XorMappedAddress = 0x0020;
         int offset = 20;
@@ -54,13 +57,14 @@ public static class StunClient
                 return null;
             }
 
-            // Family 1 is IPv4. The address is XORed with the magic cookie.
+            // Family 1 is IPv4. Address and port are XORed with the magic cookie.
             if (type == XorMappedAddress && length == 8 && response[offset + 1] == 1)
             {
                 uint address = BinaryPrimitives.ReadUInt32BigEndian(response.Slice(offset + 4, 4)) ^ MagicCookie;
                 byte[] bytes = new byte[4];
                 BinaryPrimitives.WriteUInt32BigEndian(bytes, address);
-                return new IPAddress(bytes);
+                int port = BinaryPrimitives.ReadUInt16BigEndian(response.Slice(offset + 2, 2)) ^ (int)(MagicCookie >> 16);
+                return new IPEndPoint(new IPAddress(bytes), port);
             }
 
             offset += (length + 3) & ~3;

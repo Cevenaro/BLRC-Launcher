@@ -18,7 +18,7 @@ public sealed class IceUdpPipe : IDisposable
     private readonly int _peerId;
     private readonly Func<TurnRelayCredentials?> _getTurn;
     private readonly Func<string, int, int, string?, Task> _sendIceSignal;
-    private readonly Action<int, double>? _onRttMeasured;
+    private readonly Func<Task>? _beforeOffer;
 
     private readonly object _stateLock = new();
     private readonly object _bufferLock = new();
@@ -30,7 +30,7 @@ public sealed class IceUdpPipe : IDisposable
     private volatile JuiceAgent? _agent;
     private bool _remoteSet;
     private bool _isHostMode;
-    private int _rttProbed;
+    private volatile bool _opening;
     private CancellationTokenSource? _cts;
     private volatile bool _disposed;
 
@@ -39,16 +39,19 @@ public sealed class IceUdpPipe : IDisposable
         int peerId,
         Func<TurnRelayCredentials?> getTurn,
         Func<string, int, int, string?, Task> sendIceSignal,
-        Action<int, double>? onRttMeasured = null)
+        Func<Task>? beforeOffer = null)
     {
         _matchId = matchId;
         _peerId = peerId;
         _getTurn = getTurn;
         _sendIceSignal = sendIceSignal;
-        _onRttMeasured = onRttMeasured;
+        _beforeOffer = beforeOffer;
     }
 
     public bool HasAgent => _agent is not null;
+
+    /// <summary>The player joins through this pipe, or plays. A second offer would end that connection.</summary>
+    public bool InUse => _opening || _agent is not null;
 
     /// <summary>
     /// Joiner mode: binds <c>127.0.0.1:&lt;listenPort&gt;</c> where the local game client sends UE3 packets
@@ -78,6 +81,24 @@ public sealed class IceUdpPipe : IDisposable
     }
 
     public async Task OpenAgentAsync()
+    {
+        _opening = true;
+        try
+        {
+            if (_beforeOffer is not null)
+            {
+                await _beforeOffer().ConfigureAwait(false);
+            }
+
+            await OfferAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _opening = false;
+        }
+    }
+
+    private async Task OfferAsync()
     {
         JuiceAgent created;
         lock (_stateLock)
@@ -232,31 +253,6 @@ public sealed class IceUdpPipe : IDisposable
             });
         }
 
-        if (Interlocked.Exchange(ref _rttProbed, 1) == 0 && _onRttMeasured is not null)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    (_, string remote) = agent.GetSelectedAddresses();
-                    int colon = remote.LastIndexOf(':');
-                    if (colon > 0 && int.TryParse(remote[(colon + 1)..], out int rPort))
-                    {
-                        string rHost = remote[..colon];
-                        double? rtt = await StunClient.ProbeRttAsync(rHost, rPort, TimeSpan.FromMilliseconds(400))
-                            .ConfigureAwait(false);
-                        if (rtt is not null)
-                        {
-                            _onRttMeasured(_matchId, rtt.Value);
-                        }
-                    }
-                }
-                catch
-                {
-                    // Optional RTT measurement.
-                }
-            });
-        }
     }
 
     /// <summary>An offer that nobody answers never fails by itself.</summary>
@@ -550,7 +546,7 @@ public sealed class LocalUdpBridge : IDisposable
 
 /// <summary>
 /// Answers BLR v1.40 Server Browser UDP pings (PWAPI message type 0 and type 8) on <c>127.0.0.1:(19000+octet)</c>
-/// with an optional delay matching measured peer/relay RTT.
+/// with a delay that matches the ping to show. No answer while it is unknown: the game then shows 2000.
 /// </summary>
 public sealed class PingResponder : IDisposable
 {
@@ -578,7 +574,7 @@ public sealed class PingResponder : IDisposable
         return null;
     }
 
-    public bool EnsureListening(string host, int port, Func<double> getDelayMs)
+    public bool EnsureListening(string host, int port, Func<double?> getDelayMs)
     {
         if (_disposed || port is <= 0 or > 65535 || !IPAddress.TryParse(host, out IPAddress? ip))
         {
@@ -612,7 +608,7 @@ public sealed class PingResponder : IDisposable
         return true;
     }
 
-    private static async Task ServeLoopAsync(Socket sock, Func<double> getDelayMs, CancellationToken ct)
+    private static async Task ServeLoopAsync(Socket sock, Func<double?> getDelayMs, CancellationToken ct)
     {
         byte[] buf = new byte[2048];
         EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
@@ -655,7 +651,12 @@ public sealed class PingResponder : IDisposable
             {
                 try
                 {
-                    double delayMs = Math.Clamp(getDelayMs(), 0.0, 1500.0);
+                    if (getDelayMs() is not { } ping)
+                    {
+                        return;
+                    }
+
+                    double delayMs = Math.Clamp(ping, 0.0, 1500.0);
                     if (delayMs >= 1.0)
                     {
                         await Task.Delay(TimeSpan.FromMilliseconds(delayMs), ct).ConfigureAwait(false);
